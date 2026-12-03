@@ -16,3 +16,7 @@ storage/mail/*
 !storage/mail/.gitkeep
 content-import/raw/*
 !content-import/raw/README.md
+# Fotobestanden lokaal houden
+/uploads/
+/photos-clean/
+/photos-deleted/
