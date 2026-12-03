@@ -1,0 +1,554 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Core;
+
+use App\Models\PlaceholderContent;
+use GdImage;
+use PDO;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Importeert foto's uit mappen per categorie (content-import/raw/{categorie}/) in het portfolio:
+ * maakt geoptimaliseerde WebP-formaten zonder metadata (dus zonder GPS) en legt ze vast in de database.
+ * De originelen worden alleen gelezen, nooit gewijzigd.
+ *
+ * Elke vereiste wordt vooraf gecontroleerd en een ontbrekende vereiste geeft een duidelijke melding.
+ * Een foto die niet verwerkt kan worden, laat geen halve bestanden of databaserijen achter.
+ */
+final class PhotoImporter
+{
+    public const WIDTHS = [640, 1280, 2000];
+    public const QUALITY = 82;
+    private const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
+
+    /** @param list<string> $languages */
+    public function __construct(
+        private PDO $pdo,
+        private string $mediaDir,
+        private array $languages = ['nl', 'en'],
+    ) {
+    }
+
+    /** Map waar de site de geimporteerde bestanden verwacht (zie Portfolio::MEDIA_URL). */
+    public static function defaultMediaDir(): string
+    {
+        return base_path('public/media/photos');
+    }
+
+    /**
+     * Wat er ontbreekt om afbeeldingen te kunnen verwerken. Leeg als alles in orde is.
+     *
+     * @return list<string>
+     */
+    public static function missingRequirements(): array
+    {
+        if (!extension_loaded('gd')) {
+            return ['De PHP-extensie GD ontbreekt. Gebruik een PHP-installatie met GD (bij Homebrew zit GD in php@8.4; controleer met: php -m | grep gd).'];
+        }
+
+        $missing = [];
+        foreach (['getimagesize', 'imagecreatefromstring', 'imagecreatetruecolor', 'imagecopyresampled', 'imagewebp'] as $function) {
+            if (!function_exists($function)) {
+                $missing[] = "De PHP-functie {$function}() ontbreekt.";
+            }
+        }
+        $info = function_exists('gd_info') ? gd_info() : [];
+        if (empty($info['WebP Support'])) {
+            $missing[] = 'GD is gebouwd zonder WebP-ondersteuning (controleer met: php -r \'print_r(gd_info());\').';
+        }
+        if (empty($info['JPEG Support'])) {
+            $missing[] = 'GD is gebouwd zonder JPEG-ondersteuning.';
+        }
+        if (!extension_loaded('mbstring')) {
+            $missing[] = 'De PHP-extensie mbstring ontbreekt.';
+        }
+        return $missing;
+    }
+
+    /**
+     * Controleert de hele keten met een kleine testafbeelding: maken, lezen, verkleinen, als WebP schrijven,
+     * terug lezen, en de uitvoermap. Zo is te zien welke stap in een omgeving niet werkt.
+     *
+     * @return list<array{name: string, ok: bool, detail: string}>
+     */
+    public function selfCheck(): array
+    {
+        $results = [];
+        $step = static function (string $name, callable $run) use (&$results): mixed {
+            try {
+                $value = $run();
+                $results[] = ['name' => $name, 'ok' => true, 'detail' => is_string($value) ? $value : ''];
+                return $value;
+            } catch (Throwable $e) {
+                $results[] = ['name' => $name, 'ok' => false, 'detail' => $e->getMessage()];
+                return null;
+            }
+        };
+
+        $missing = self::missingRequirements();
+        $step('GD met WebP en JPEG is beschikbaar', static function () use ($missing): string {
+            if ($missing !== []) {
+                throw new RuntimeException(implode(' ', $missing));
+            }
+            $info = gd_info();
+            return 'GD ' . ($info['GD Version'] ?? '?');
+        });
+        if ($missing !== []) {
+            return $results;
+        }
+
+        $directory = sys_get_temp_dir() . '/hansvos-gdcheck-' . bin2hex(random_bytes(4));
+        try {
+            $step('Tijdelijke map aanmaken', static function () use ($directory): void {
+                if (!@mkdir($directory, 0755, true) && !is_dir($directory)) {
+                    throw new RuntimeException('Kan geen tijdelijke map maken in ' . sys_get_temp_dir());
+                }
+            });
+
+            $jpeg = $step('Testafbeelding maken en als JPEG coderen', static function (): string {
+                $image = imagecreatetruecolor(160, 100);
+                if ($image === false) {
+                    throw new RuntimeException('imagecreatetruecolor() mislukt.');
+                }
+                imagefilledrectangle($image, 0, 0, 160, 100, (int)imagecolorallocate($image, 30, 90, 160));
+                ob_start();
+                $ok = imagejpeg($image, null, 85);
+                $data = (string)ob_get_clean();
+                if (!$ok || $data === '') {
+                    throw new RuntimeException('imagejpeg() leverde geen gegevens.');
+                }
+                return $data;
+            });
+
+            $decoded = $step('JPEG terug lezen met GD', static function () use ($jpeg): GdImage {
+                $image = @imagecreatefromstring((string)$jpeg);
+                if ($image === false) {
+                    throw new RuntimeException('imagecreatefromstring() kan de JPEG niet lezen.');
+                }
+                return $image;
+            });
+
+            $step('Verkleinen en als WebP schrijven', function () use ($decoded, $directory): string {
+                if (!$decoded instanceof GdImage) {
+                    throw new RuntimeException('Overgeslagen: de vorige stap is mislukt.');
+                }
+                $path = $directory . '/test-80.webp';
+                $this->writeVariant($decoded, 160, 100, 80, $path, false);
+                return filesize($path) . ' bytes';
+            });
+
+            $step('WebP-bestand terug lezen', static function () use ($directory): string {
+                $info = @getimagesize($directory . '/test-80.webp');
+                if ($info === false || $info[0] !== 80 || $info[2] !== IMAGETYPE_WEBP) {
+                    throw new RuntimeException('Het geschreven WebP-bestand is niet te lezen of heeft de verkeerde afmeting.');
+                }
+                return $info[0] . 'x' . $info[1];
+            });
+
+            $step('Uitvoermap is beschrijfbaar (' . $this->mediaDir . ')', function (): void {
+                $this->prepareMediaDir();
+            });
+
+            $step('Databasetabellen zijn aanwezig', function (): void {
+                $this->assertTables();
+            });
+
+            $step('EXIF-uitlezen (optioneel)', static function (): string {
+                return function_exists('exif_read_data')
+                    ? 'beschikbaar'
+                    : 'niet beschikbaar: de oriëntatie wordt niet gecorrigeerd en er wordt geen jaartal uit de foto gehaald';
+            });
+        } finally {
+            foreach (glob($directory . '/*') ?: [] as $file) {
+                @unlink($file);
+            }
+            @rmdir($directory);
+        }
+        return $results;
+    }
+
+    /**
+     * @param callable(string): void|null $log
+     * @return array{categories: int, imported: int, skipped: int, linked: int, failed: int, errors: list<string>}
+     */
+    public function import(string $source, ?int $limit = null, bool $dryRun = false, ?callable $log = null): array
+    {
+        $log ??= static function (string $line): void {
+        };
+        $result = ['categories' => 0, 'imported' => 0, 'skipped' => 0, 'linked' => 0, 'failed' => 0, 'errors' => []];
+
+        if (!is_dir($source) || !is_readable($source)) {
+            throw new RuntimeException("Bronmap bestaat niet of is niet leesbaar: {$source}");
+        }
+
+        if (!$dryRun) {
+            $missing = self::missingRequirements();
+            if ($missing !== []) {
+                throw new RuntimeException("De foto-import kan niet starten:\n - " . implode("\n - ", $missing));
+            }
+            $this->assertTables();
+            $this->prepareMediaDir();
+        }
+
+        $ids = $dryRun ? [] : $this->ensureCategories();
+        $result['categories'] = count($ids);
+        $known = array_map(static fn(array $c): string => $c['key'], PlaceholderContent::categories('nl'));
+
+        // Submappen met scandir in plaats van glob(): glob() gaat fout bij speciale tekens in het pad
+        // (zoals [ of {) en GLOB_ONLYDIR werkt niet op elk systeem.
+        $directories = [];
+        foreach (scandir($source) ?: [] as $name) {
+            if ($name !== '' && $name[0] !== '.' && is_dir(rtrim($source, '/') . '/' . $name)) {
+                $directories[] = rtrim($source, '/') . '/' . $name;
+            }
+        }
+        sort($directories);
+        foreach ($directories as $directory) {
+            $key = basename($directory);
+            if (!in_array($key, $known, true)) {
+                $log("Map '{$key}' is geen bekende categorie en wordt overgeslagen (bekend: " . implode(', ', $known) . ').');
+                continue;
+            }
+
+            $files = $this->files($directory);
+            $log("Categorie '{$key}': " . count($files) . ' bestand(en)');
+
+            foreach ($files as $position => $file) {
+                if ($limit !== null && ($result['imported'] + $result['skipped']) >= $limit) {
+                    break 2;
+                }
+                try {
+                    $this->importFile($file, $key, ($position + 1) * 10, $ids[$key] ?? null, $dryRun, $result, $log);
+                } catch (Throwable $e) {
+                    $message = basename($file) . ': ' . $e->getMessage();
+                    $result['failed']++;
+                    $result['errors'][] = $message;
+                    $log('  MISLUKT ' . $message);
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    private function prepareMediaDir(): void
+    {
+        if (!is_dir($this->mediaDir) && !@mkdir($this->mediaDir, 0755, true) && !is_dir($this->mediaDir)) {
+            throw new RuntimeException("Mediamap kan niet worden aangemaakt: {$this->mediaDir}");
+        }
+        if (!is_writable($this->mediaDir)) {
+            throw new RuntimeException("Mediamap is niet beschrijfbaar: {$this->mediaDir}");
+        }
+    }
+
+    private function assertTables(): void
+    {
+        foreach (['photos', 'photo_translations', 'categories', 'category_translations', 'photo_category'] as $table) {
+            try {
+                $this->pdo->query('SELECT 1 FROM ' . $table . ' LIMIT 1');
+            } catch (Throwable) {
+                throw new RuntimeException("Databasetabel '{$table}' ontbreekt. Draai eerst: bash scripts/dev.sh migrate");
+            }
+        }
+    }
+
+    /** @return array<string, int> categoriesleutel => id */
+    private function ensureCategories(): array
+    {
+        $ids = [];
+        $order = 0;
+        foreach (PlaceholderContent::categories('nl') as $category) {
+            $order += 10;
+            $select = $this->pdo->prepare("SELECT category_id FROM category_translations WHERE lang = 'nl' AND slug = ?");
+            $select->execute([$category['slug']]);
+            $id = $select->fetchColumn();
+
+            if ($id === false) {
+                $this->pdo->exec('INSERT INTO categories (sort_order) VALUES (' . $order . ')');
+                $id = (int)$this->pdo->lastInsertId();
+                $insert = $this->pdo->prepare(
+                    'INSERT INTO category_translations (category_id, lang, title, slug) VALUES (?, ?, ?, ?)'
+                );
+                foreach ($this->languages as $lang) {
+                    $localized = null;
+                    foreach (PlaceholderContent::categories($lang) as $candidate) {
+                        if ($candidate['key'] === $category['key']) {
+                            $localized = $candidate;
+                        }
+                    }
+                    $insert->execute([$id, $lang, $localized['title'] ?? $category['title'], $localized['slug'] ?? $category['slug']]);
+                }
+            }
+            $ids[$category['key']] = (int)$id;
+        }
+        return $ids;
+    }
+
+    /** @return list<string> */
+    private function files(string $directory): array
+    {
+        $files = [];
+        foreach (scandir($directory) ?: [] as $name) {
+            if ($name === '' || $name[0] === '.') {
+                continue;
+            }
+            $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if (in_array($extension, self::EXTENSIONS, true) && is_file($directory . '/' . $name)) {
+                $files[] = $directory . '/' . $name;
+            }
+        }
+        natcasesort($files);
+        return array_values($files);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     * @param callable(string): void $log
+     */
+    private function importFile(string $file, string $categoryKey, int $sortOrder, ?int $categoryId, bool $dryRun, array &$result, callable $log): void
+    {
+        $base = pathinfo($file, PATHINFO_FILENAME);
+        $hash = md5_file($file);
+        if ($hash === false) {
+            throw new RuntimeException('Bestand is niet leesbaar.');
+        }
+        // De identiteit van een foto is haar inhoud: dezelfde foto in twee mappen is een foto.
+        $fileKey = self::slug($base) . '-' . substr($hash, 0, 12);
+
+        if ($dryRun) {
+            $log("  zou importeren: {$fileKey}");
+            $result['imported']++;
+            return;
+        }
+
+        $select = $this->pdo->prepare('SELECT id FROM photos WHERE file_key = ?');
+        $select->execute([$fileKey]);
+        $photoId = $select->fetchColumn();
+
+        if ($photoId === false) {
+            [$variants, $width, $height, $year] = $this->process($file, $fileKey);
+
+            try {
+                $this->pdo->beginTransaction();
+                $insert = $this->pdo->prepare(
+                    'INSERT INTO photos (file_key, width, height, variants, photo_year) VALUES (?, ?, ?, ?, ?)'
+                );
+                $insert->execute([$fileKey, $width, $height, json_encode($variants), $year]);
+                $photoId = (int)$this->pdo->lastInsertId();
+
+                $title = self::titleFromFilename($base);
+                if ($title !== '') {
+                    $translation = $this->pdo->prepare(
+                        'INSERT INTO photo_translations (photo_id, lang, title, alt_text) VALUES (?, ?, ?, ?)'
+                    );
+                    foreach ($this->languages as $lang) {
+                        $translation->execute([$photoId, $lang, $title, $title]);
+                    }
+                }
+                $this->pdo->commit();
+            } catch (Throwable $e) {
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+                // Geen losse bestanden achterlaten als de database de foto niet accepteert.
+                foreach ($variants as $variant) {
+                    @unlink(rtrim($this->mediaDir, '/') . '/' . $variant['f']);
+                }
+                throw $e;
+            }
+            $result['imported']++;
+            $log('  geimporteerd ' . basename($file) . ' -> ' . $fileKey . ' (' . $width . 'x' . $height . ')');
+        } else {
+            $result['skipped']++;
+            $log('  bestond al ' . basename($file));
+        }
+
+        if ($categoryId !== null) {
+            $check = $this->pdo->prepare('SELECT COUNT(*) FROM photo_category WHERE photo_id = ? AND category_id = ?');
+            $check->execute([(int)$photoId, $categoryId]);
+            if ((int)$check->fetchColumn() === 0) {
+                $link = $this->pdo->prepare('INSERT INTO photo_category (photo_id, category_id, sort_order) VALUES (?, ?, ?)');
+                $link->execute([(int)$photoId, $categoryId, $sortOrder]);
+                $result['linked']++;
+                $log("  gekoppeld aan categorie '{$categoryKey}'");
+            }
+        }
+    }
+
+    /**
+     * Leest een foto, corrigeert de oriëntatie en schrijft de WebP-formaten.
+     *
+     * @return array{0: list<array{w: int, f: string}>, 1: int, 2: int, 3: int|null}
+     */
+    private function process(string $file, string $fileKey): array
+    {
+        $info = @getimagesize($file);
+        if ($info === false) {
+            throw new RuntimeException('Geen geldig afbeeldingsbestand (of een niet-ondersteund formaat).');
+        }
+        [$sourceWidth, $sourceHeight, $type] = $info;
+
+        $support = [IMAGETYPE_JPEG => 'JPEG Support', IMAGETYPE_PNG => 'PNG Support', IMAGETYPE_WEBP => 'WebP Support'];
+        if (!isset($support[$type])) {
+            throw new RuntimeException('Bestandstype wordt niet ondersteund (alleen JPEG, PNG en WebP).');
+        }
+        if (empty(gd_info()[$support[$type]])) {
+            throw new RuntimeException('GD ondersteunt dit bestandstype niet in deze PHP-installatie.');
+        }
+        $this->assertMemory($sourceWidth, $sourceHeight);
+
+        $data = file_get_contents($file);
+        if ($data === false || $data === '') {
+            throw new RuntimeException('Bestand is leeg of niet leesbaar.');
+        }
+        $image = @imagecreatefromstring($data);
+        unset($data);
+        if (!$image instanceof GdImage) {
+            throw new RuntimeException('GD kan de afbeelding niet decoderen (bestand beschadigd?).');
+        }
+
+        // Oriëntatie en opnamejaar uit EXIF. De metadata zelf (ook GPS) wordt niet meegenomen.
+        $orientation = 1;
+        $year = null;
+        if ($type === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+            $exif = @exif_read_data($file);
+            if (is_array($exif)) {
+                $orientation = (int)($exif['Orientation'] ?? 1);
+                if (!empty($exif['DateTimeOriginal']) && preg_match('/^(\d{4}):/', (string)$exif['DateTimeOriginal'], $m) === 1) {
+                    $year = (int)$m[1];
+                }
+            }
+        }
+        $angle = match ($orientation) {
+            3 => 180,
+            6 => -90,
+            8 => 90,
+            default => 0,
+        };
+        if ($angle !== 0) {
+            $rotated = imagerotate($image, (float)$angle, 0);
+            if ($rotated instanceof GdImage) {
+                $image = $rotated;
+            }
+        }
+
+        $hasAlpha = $type !== IMAGETYPE_JPEG;
+        if ($hasAlpha) {
+            imagepalettetotruecolor($image);
+            imagealphablending($image, false);
+            imagesavealpha($image, true);
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+
+        $targets = [];
+        foreach (self::WIDTHS as $target) {
+            $targets[] = min($target, $width);
+        }
+        $targets = array_values(array_unique($targets));
+        sort($targets);
+
+        $variants = [];
+        try {
+            foreach ($targets as $target) {
+                $name = $fileKey . '-' . $target . '.webp';
+                $this->writeVariant($image, $width, $height, $target, rtrim($this->mediaDir, '/') . '/' . $name, $hasAlpha);
+                $variants[] = ['w' => $target, 'f' => $name];
+            }
+        } catch (Throwable $e) {
+            foreach ($variants as $variant) {
+                @unlink(rtrim($this->mediaDir, '/') . '/' . $variant['f']);
+            }
+            throw $e;
+        }
+        unset($image);
+
+        $largest = max($targets);
+        return [$variants, $largest, (int)round($height * $largest / $width), $year];
+    }
+
+    /** Verkleint (of kopieert) naar $targetWidth en schrijft een WebP-bestand. Controleert of het bestand er echt staat. */
+    private function writeVariant(GdImage $image, int $width, int $height, int $targetWidth, string $path, bool $alpha): void
+    {
+        if ($targetWidth === $width) {
+            $output = $image;
+        } else {
+            $targetHeight = max(1, (int)round($height * $targetWidth / $width));
+            $output = imagecreatetruecolor($targetWidth, $targetHeight);
+            if (!$output instanceof GdImage) {
+                throw new RuntimeException('Er kan geen afbeelding van ' . $targetWidth . ' px breed worden gemaakt (geheugen?).');
+            }
+            if ($alpha) {
+                imagealphablending($output, false);
+                imagesavealpha($output, true);
+                imagefill($output, 0, 0, (int)imagecolorallocatealpha($output, 0, 0, 0, 127));
+            }
+            if (!imagecopyresampled($output, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height)) {
+                throw new RuntimeException('Verkleinen naar ' . $targetWidth . ' px is mislukt.');
+            }
+        }
+
+        $written = @imagewebp($output, $path, self::QUALITY);
+        if (!$written || !is_file($path) || filesize($path) === 0) {
+            @unlink($path);
+            $last = error_get_last();
+            throw new RuntimeException(
+                'WebP schrijven mislukt voor ' . basename($path) . ($last !== null ? ': ' . $last['message'] : ' (controleer rechten en schijfruimte)')
+            );
+        }
+    }
+
+    private function assertMemory(int $width, int $height): void
+    {
+        $limit = self::memoryLimit();
+        if ($limit < 0) {
+            return;
+        }
+        // Bron, eventueel gedraaide kopie en verkleinde versie, ruw geschat.
+        $needed = (int)($width * $height * 4 * 2.6) + 16 * 1024 * 1024;
+        if (memory_get_usage(true) + $needed > $limit) {
+            throw new RuntimeException(sprintf(
+                'Foto is te groot voor het geheugen (%d x %d px, geheugenlimiet %s). Verhoog memory_limit of verklein de foto.',
+                $width,
+                $height,
+                (string)ini_get('memory_limit')
+            ));
+        }
+    }
+
+    private static function memoryLimit(): int
+    {
+        $value = trim((string)ini_get('memory_limit'));
+        if ($value === '' || $value === '-1') {
+            return -1;
+        }
+        $number = (int)$value;
+        return match (strtolower(substr($value, -1))) {
+            'g' => $number * 1024 * 1024 * 1024,
+            'm' => $number * 1024 * 1024,
+            'k' => $number * 1024,
+            default => $number,
+        };
+    }
+
+    public static function slug(string $name): string
+    {
+        $name = strtolower($name);
+        $name = (string)preg_replace('/[^a-z0-9]+/', '-', $name);
+        $name = trim($name, '-');
+        return $name === '' ? 'foto' : substr($name, 0, 60);
+    }
+
+    /** Titel uit de bestandsnaam. Cameranamen als DSC_1234 zijn geen titel. */
+    public static function titleFromFilename(string $base): string
+    {
+        if (preg_match('/^(img|dsc|dscf|dscn|_?mg|_?dsc|p|pxl)[-_ ]?\d+/i', $base) === 1 || preg_match('/^\d+$/', $base) === 1) {
+            return '';
+        }
+        $title = trim((string)preg_replace('/\s+/', ' ', str_replace(['_', '-', '.'], ' ', $base)));
+        return $title === '' ? '' : mb_strtoupper(mb_substr($title, 0, 1)) . mb_substr($title, 1);
+    }
+}

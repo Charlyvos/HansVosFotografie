@@ -1,0 +1,13 @@
+# Apache (STRATO). Nog niet getest op STRATO: gebeurt in de migratiefase.
+# Het (sub)domein moet naar de map public/ wijzen.
+Options -Indexes
+
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [L]
+
+# Verborgen bestanden nooit uitleveren.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
