@@ -1,5 +1,5 @@
 <?php
-/** Fotoprints. Verwachte variabelen: videos, portfolioUrl, contactUrl. */
+/** Fotoprints. Verwachte variabelen: portfolioUrl, contactUrl. */
 $materials = [
     ['key' => 'color', 'todo' => false],
     ['key' => 'bw', 'todo' => true],
@@ -46,26 +46,6 @@ $materials = [
                 <?= partial('photo', ['slot' => 'print-example-' . $n, 'label' => t('prints.example_ph') . ' ' . $n, 'alt' => '', 'class' => 'photo--wide', 'sizes' => '(min-width: 48em) 45vw, 100vw']) ?>
             </li>
 <?php endfor; ?>
-        </ul>
-
-        <h2 class="columns__title columns__title--spaced" data-reveal><?= e(t('prints.videos_title')) ?></h2>
-        <ul class="video-grid">
-<?php foreach ($videos as $i => $video): ?>
-            <li data-reveal style="--d: <?= number_format($i * 0.08, 2, '.', '') ?>s">
-<?php if (str_starts_with($video['url'], 'https://')): ?>
-                <a class="video" href="<?= e($video['url']) ?>" rel="noopener">
-                    <?= partial('photo', ['slot' => 'video-' . $i, 'label' => $video['title'], 'alt' => '', 'class' => 'photo--video', 'sizes' => '(min-width: 62em) 22vw, 46vw']) ?>
-                    <span class="video__title"><?= e($video['title']) ?></span>
-                </a>
-<?php else: ?>
-                <div class="video">
-                    <?= partial('photo', ['slot' => 'video-' . $i, 'label' => $video['title'], 'alt' => '', 'class' => 'photo--video', 'sizes' => '(min-width: 62em) 22vw, 46vw']) ?>
-                    <span class="video__title"><?= e($video['title']) ?></span>
-                    <span class="video__note"><?= e(t('prints.video_pending')) ?><?= todo() ?></span>
-                </div>
-<?php endif; ?>
-            </li>
-<?php endforeach; ?>
         </ul>
     </div>
 </section>

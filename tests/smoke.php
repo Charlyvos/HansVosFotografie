@@ -477,8 +477,10 @@ try {
     check('Over Hans: gestructureerde gegevens', str_contains($nl, 'application/ld+json') && str_contains($nl, '"@type":"Person"'));
 
     $prints = $pages->show('prints', 'nl');
-    check('Fotoprints: papier, verpakking, verzending en videotitels', str_contains($prints, 'Hahnemühle') && str_contains($prints, 'kartonnen verpakking') && str_contains($prints, 'meerprijs') && str_contains($prints, 'Lijnen lijnen lijnen') && str_contains($prints, 'Parkeerplaatsen'));
+    check('Fotoprints: papier, verpakking en verzending', str_contains($prints, 'Hahnemühle') && str_contains($prints, 'kartonnen verpakking') && str_contains($prints, 'meerprijs'));
+    check('Fotoprints: geen videosectie meer (NL en EN)', !str_contains($prints, 'Lijnen lijnen lijnen') && !str_contains($prints, 'video-grid') && !str_contains($pages->show('prints', 'en'), 'video-grid'));
     check('Fotoprints: aanvragen via contact', str_contains($prints, 'href="/contact/?onderwerp=print"') && str_contains($pages->show('prints', 'en'), 'href="/en/contact/?subject=print"'));
+    check('Homepage: geen losse "Meer informatie"-links onder de diensten', !str_contains($home, 'service-card__more') && !str_contains($pages->show('home', 'en'), 'service-card__more') && str_contains($home, 'Bekijk alle diensten'));
     check('Fotoprints: geen verzonnen prijzen of formaten', !preg_match('/€|\bEUR\b|\$\s?\d|\d+\s?x\s?\d+\s?cm/', $prints));
 
     $workshops = $pages->show('workshops', 'nl');

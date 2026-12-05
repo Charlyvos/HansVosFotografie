@@ -63,7 +63,6 @@ $facts = [
                     <?= partial('photo', ['slot' => $service['slot'], 'label' => $service['title'], 'alt' => '', 'sizes' => '(min-width: 62em) 22vw, (min-width: 36em) 45vw, 100vw']) ?>
                     <h3 class="service-card__title"><?= e($service['title']) ?></h3>
                     <p class="service-card__text"><?= e($service['text']) ?></p>
-                    <span class="service-card__more"><span><?= e(t('home.services.more')) ?></span><?= icon('arrow-right') ?></span>
                 </a>
             </li>
 <?php endforeach; ?>
