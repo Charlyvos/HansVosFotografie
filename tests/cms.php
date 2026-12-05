@@ -98,7 +98,7 @@ try {
     echo "Migratie 002\n";
     $pdo = Database::connect(['driver' => 'sqlite', 'sqlite' => ['path' => $work . '/m.sqlite']]);
     $migrator = new Migrator($pdo, 'sqlite', base_path('database/migrations'));
-    check('Migraties 001 en 002 worden in volgorde uitgevoerd', $migrator->migrate() === ['001_initial', '002_cms_foundation']);
+    check('Migraties 001 en 002 worden in volgorde uitgevoerd (latere migraties volgen erna)', array_slice($migrator->migrate(), 0, 2) === ['001_initial', '002_cms_foundation']);
     check('Tweede keer uitvoeren doet niets', $migrator->migrate() === []);
     $columns = array_column($pdo->query('PRAGMA table_info(users)')->fetchAll(), 'name');
     check('users heeft is_active en password_changed_at', in_array('is_active', $columns, true) && in_array('password_changed_at', $columns, true));

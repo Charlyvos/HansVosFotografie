@@ -20,10 +20,20 @@ final class Lang
         return self::$current;
     }
 
-    /** Vertaling met puntnotatie. Ontbreekt de sleutel, dan komt de sleutel zelf terug. */
+    /**
+     * Vertaling met puntnotatie. Eerst de bewerkbare inhoud uit de database (zie Content), daarna het taalbestand.
+     * Ontbreekt de sleutel overal, dan komt de sleutel zelf terug.
+     */
     public static function get(string $key, ?string $lang = null): string
     {
-        $messages = self::load($lang ?? self::$current);
+        $lang ??= self::$current;
+
+        $override = Content::override($key, $lang);
+        if ($override !== null) {
+            return $override;
+        }
+
+        $messages = self::load($lang);
         $value = $messages;
         foreach (explode('.', $key) as $part) {
             if (!is_array($value) || !array_key_exists($part, $value)) {

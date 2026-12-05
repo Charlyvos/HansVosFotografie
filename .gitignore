@@ -18,6 +18,7 @@ content-import/raw/*
 !content-import/raw/README.md
 storage/sessions/*
 !storage/sessions/.gitkeep
+tests/baseline/
 
 # Fotobestanden lokaal houden
 /uploads/

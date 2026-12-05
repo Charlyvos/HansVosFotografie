@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Core\Bento;
 use App\Core\Config;
+use App\Core\Content;
 use App\Core\Lang;
 use App\Core\Router;
 use App\Core\Security;
@@ -59,7 +60,10 @@ final class PageController
         $data = $this->context($lang, $routeKey);
         $siteName = t('site_name');
 
-        $data['title'] = $routeKey === 'home' ? $siteName : t('nav.' . $routeKey) . ' | ' . $siteName;
+        $seoTitle = Content::seoTitle($routeKey, $lang);
+        $data['title'] = $seoTitle !== null
+            ? $seoTitle
+            : ($routeKey === 'home' ? $siteName : t('nav.' . $routeKey) . ' | ' . $siteName);
         $data['routeKey'] = $routeKey;
         $data['bodyClass'] = 'page-' . $routeKey;
 
@@ -169,7 +173,8 @@ final class PageController
         $servicesUrl = $this->router->url('services', $lang);
         $services = [];
         foreach (PlaceholderContent::services($lang) as $service) {
-            $service['text'] = Lang::get('services.items.' . $service['key'] . '.text', $lang);
+            $text = (string)($service['text'] ?? '');
+            $service['text'] = $text !== '' ? $text : Lang::get('services.items.' . $service['key'] . '.text', $lang);
             $service['slot'] = 'service-' . $service['key'];
             $service['url'] = $servicesUrl . '#' . $service['slug'];
             $services[] = $service;
