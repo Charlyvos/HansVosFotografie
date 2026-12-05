@@ -28,6 +28,14 @@ return [
         'secret' => '',
     ],
 
+    // Beheeromgeving (/beheer), zie docs/CMS.md.
+    'admin' => [
+        // Alleen nodig om de eerste beheerder via de website aan te maken (/beheer/installatie/).
+        // Leeg laten in dit bestand: zet de code in config/config.local.php op de plek waar de site draait,
+        // minimaal 24 tekens, en haal hem daar weer weg zodra de beheerder bestaat.
+        'setup_code' => '',
+    ],
+
     // Contactformulier: zie docs/CONTACT_FORM.md voor wat er ingesteld moet worden.
     'mail' => [
         // 'log' schrijft berichten naar storage/mail (voor lokaal testen), 'smtp' of 'mail' verstuurt echt.

@@ -131,8 +131,7 @@ case "${1:-}" in
   restart) cmd_stop; cmd_start ;;
   status)  cmd_status ;;
   migrate) require_php; ensure_local_config; php "$ROOT/scripts/migrate.php" ;;
-  test)    require_php; ensure_local_config; php "$ROOT/tests/smoke.php" ;;
-  import)  require_php; ensure_local_config; shift; php "$ROOT/scripts/import-photos.php" "$@" ;;
+  test)    require_php; ensure_local_config; php "$ROOT/tests/smoke.php"; a=$?; php "$ROOT/tests/cms.php"; b=$?; [ "$a" -eq 0 ] && [ "$b" -eq 0 ] ;;  import)  require_php; ensure_local_config; shift; php "$ROOT/scripts/import-photos.php" "$@" ;;
   logs)    tail -n 50 "$LOG_FILE" 2>/dev/null || echo "Nog geen log." ;;
   *)       sed -n '2,16p' "${BASH_SOURCE[0]}" ;;
 esac

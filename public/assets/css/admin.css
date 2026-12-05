@@ -1,0 +1,52 @@
+/* Hans Vos Fotografie - stijlblad van de beheeromgeving (los van het stijlblad van de publieke site). */
+
+:root {
+    --ink: #111;
+    --paper: #f4f4f3;
+    --white: #fff;
+    --muted: #5c5c5c;
+    --line: rgba(0, 0, 0, .22);
+    --error: #a32314;
+    --ok: #1d5c2e;
+    --font: "Inter", "Helvetica Neue", Helvetica, Arial, system-ui, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body.admin { margin: 0; font-family: var(--font); font-size: 1rem; line-height: 1.6; color: var(--ink); background: var(--paper); }
+
+h1 { margin: 0 0 1rem; font-size: 1.75rem; font-weight: 400; line-height: 1.2; }
+p { margin: 0 0 1rem; }
+a { color: inherit; }
+code { font-size: .9em; }
+
+:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+.admin-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem clamp(1rem, 4vw, 2.5rem); color: #fff; background: #111; }
+.admin-bar__title { font-size: .8125rem; letter-spacing: .24em; text-transform: uppercase; text-decoration: none; }
+.admin-bar__user { display: flex; align-items: center; gap: 1rem; font-size: .875rem; }
+.admin-bar__user form { margin: 0; }
+
+.admin-main { padding: clamp(1.5rem, 5vw, 3.5rem) clamp(1rem, 4vw, 2.5rem); }
+
+.panel { max-width: 56rem; margin-inline: auto; padding: clamp(1.25rem, 3vw, 2rem); background: var(--white); border: 1px solid var(--line); }
+.panel--narrow { max-width: 28rem; }
+
+form { display: grid; gap: .35rem; }
+label { margin-top: .75rem; font-size: .875rem; }
+input { width: 100%; padding: .75rem .85rem; font: inherit; color: var(--ink); background: var(--white); border: 1px solid var(--line); border-radius: 0; }
+input:focus { outline: none; border-color: var(--ink); }
+
+.btn { display: inline-block; margin-top: 1.25rem; padding: .8rem 1.25rem; font: inherit; font-size: .875rem; font-weight: 500; color: #fff; text-align: center; text-decoration: none; background: var(--ink); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; }
+.btn:hover { background: #333; border-color: #333; }
+
+.link-button { padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: .2em; background: none; border: 0; cursor: pointer; }
+
+.message { margin: 0 0 1rem; padding: .75rem 1rem; font-size: .9375rem; border: 1px solid currentColor; }
+.message--error { color: var(--error); }
+.message--ok { color: var(--ok); }
+ul.message { padding-left: 2rem; }
+
+.hint { margin: 1.25rem 0 0; font-size: .875rem; color: var(--muted); }
+
+.code { margin: 0 0 1rem; padding: .85rem 1rem; overflow-x: auto; font-size: .8125rem; background: var(--paper); border: 1px solid var(--line); }

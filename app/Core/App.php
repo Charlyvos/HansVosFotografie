@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Core;
 
+use App\Admin\AdminController;
 use App\Controllers\ContactController;
 use App\Controllers\PageController;
 use App\Controllers\StatusController;
@@ -35,6 +36,14 @@ final class App
         }
 
         $isLocal = Config::get('env') === 'local';
+
+        // Beheeromgeving: eigen routes, eigen sessies en eigen beveiligingsheaders.
+        // De publieke pagina's gebruiken geen sessies en blijven hieronder ongewijzigd.
+        if ($path === '/beheer' || str_starts_with($path, '/beheer/')) {
+            self::admin($method, $path, $isLocal);
+            return;
+        }
+
         $router = Router::fromConfig();
         $pages = new PageController($router);
         $match = $router->match($path);
@@ -90,10 +99,22 @@ final class App
         Response::html($pages->notFound((string)$match['lang']), 404);
     }
 
+    /** Beheeromgeving (/beheer). De sessie wordt hier gestart, voordat er uitvoer is. */
+    private static function admin(string $method, string $path, bool $isLocal): void
+    {
+        $result = (new AdminController(Database::connection()))->handle($method, $path, $_GET, $_POST);
+
+        // Deze headers vervangen de algemene (bijvoorbeeld X-Frame-Options: DENY in plaats van SAMEORIGIN).
+        foreach ((array)($result['headers'] ?? []) as $line) {
+            header((string)$line);
+        }
+        self::respond($result, $isLocal);
+    }
+
     /** @param array{status: int, body?: string, location?: string} $result */
     private static function respond(array $result, bool $isLocal): void
     {
-        if (in_array($result['status'], [301, 303], true)) {
+        if (in_array($result['status'], [301, 302, 303], true)) {
             self::redirect((string)$result['location'], '', $result['status'], $isLocal);
             return;
         }

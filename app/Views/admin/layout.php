@@ -1,0 +1,30 @@
+<?php
+/** Beheerlayout. Variabelen: title, content, user (null of lijst met id, username, name). */
+?>
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title><?= e($title) ?> | Beheer Hans Vos Fotografie</title>
+    <link rel="stylesheet" href="<?= e(asset('css/admin.css')) ?>">
+</head>
+<body class="admin">
+<?php if (!empty($user)): ?>
+<header class="admin-bar">
+    <a class="admin-bar__title" href="/beheer/">Beheer</a>
+    <div class="admin-bar__user">
+        <span><?= e($user['name']) ?></span>
+        <form method="post" action="/beheer/uitloggen/">
+            <?= \App\Core\Csrf::field() ?>
+            <button type="submit" class="link-button">Uitloggen</button>
+        </form>
+    </div>
+</header>
+<?php endif; ?>
+<main class="admin-main">
+<?= $content ?>
+</main>
+</body>
+</html>
