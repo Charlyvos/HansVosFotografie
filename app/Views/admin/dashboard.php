@@ -3,6 +3,7 @@
 ?>
 <section class="panel">
     <h1>Welkom, <?= e($user['name']) ?></h1>
-    <p>U bent ingelogd in het beheer. Het fundament staat: inloggen, uitloggen en beveiligde sessies werken.</p>
-    <p>Het dashboard, de mediabibliotheek en het beheer van teksten, diensten en het portfolio volgen in de volgende mijlpalen.</p>
+    <p>U bent ingelogd in het beheer.</p>
+    <p><a class="btn" href="/beheer/paginas/">Pagina's beheren</a></p>
+    <p class="hint">De mediabibliotheek, het portfolio, de navigatie en de website-instellingen volgen in latere mijlpalen.</p>
 </section>

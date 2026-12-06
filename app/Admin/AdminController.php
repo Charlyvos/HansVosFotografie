@@ -6,14 +6,19 @@ namespace App\Admin;
 use App\Core\Config;
 use App\Core\Csrf;
 use App\Core\RateLimiter;
+use App\Core\Router;
+use App\Core\Security;
 use App\Core\Session;
 use App\Core\View;
 use DomainException;
 use PDO;
+use Throwable;
 
 /**
  * Routes van de beheeromgeving onder /beheer/:
- *   /beheer/             dashboard (alleen ingelogd; in mijlpaal 1 nog een eenvoudige welkomstpagina)
+ *   /beheer/             dashboard (alleen ingelogd; een eenvoudige welkomstpagina)
+ *   /beheer/paginas/     paginaoverzicht (alleen ingelogd)
+ *   /beheer/paginas/{pagina}/{taal}/   pagina-editor: GET toont het formulier, POST slaat op (alleen ingelogd, met CSRF-token)
  *   /beheer/inloggen/    inlogformulier
  *   /beheer/uitloggen/   uitloggen (alleen POST, met CSRF-token)
  *   /beheer/installatie/ eerste beheerder aanmaken (alleen zolang er geen beheerder is en een installatiecode is ingesteld)
@@ -68,6 +73,11 @@ final class AdminController
         }
 
         $route = trim(substr($path, strlen(self::BASE)), '/');
+        $segments = $route === '' ? [] : explode('/', $route);
+
+        if (($segments[0] ?? '') === 'paginas') {
+            return $this->pages($method, array_slice($segments, 1), $post);
+        }
 
         return match ($route) {
             '' => $this->dashboard($method),
@@ -89,6 +99,134 @@ final class AdminController
             return $this->redirect(302, self::BASE . 'inloggen/');
         }
         return $this->page('dashboard', ['title' => 'Beheer']);
+    }
+
+    /**
+     * Paginabeheer: overzicht en editor. Alleen voor ingelogde beheerders; ongeldige pagina's of talen geven een 404.
+     *
+     * @param list<string> $segments wat er na /beheer/paginas/ komt: [], [pagina] of [pagina, taal]
+     * @param array<string, mixed> $post
+     */
+    private function pages(string $method, array $segments, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+
+        $admin = new PageAdmin($this->pdo, array_values(array_map('strval', (array)Config::get('languages', ['nl', 'en']))));
+        $count = count($segments);
+
+        if ($count === 0) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'paginas/', 'Naar de pagina\'s');
+            }
+            return $this->page('pages', ['title' => 'Pagina\'s', 'rows' => $admin->overview(), 'languages' => $admin->languages()]);
+        }
+
+        $pageKey = $segments[0];
+        if ($count > 2 || !$admin->isPage($pageKey)) {
+            return $this->pagesNotFound();
+        }
+        if ($count === 1) {
+            return $this->redirect(302, self::BASE . 'paginas/' . $pageKey . '/' . ($admin->languages()[0] ?? 'nl') . '/');
+        }
+
+        $lang = $segments[1];
+        if (!$admin->isLanguage($lang)) {
+            return $this->pagesNotFound();
+        }
+        if ($admin->editor($pageKey, $lang) === null) {
+            return $this->notice(
+                409,
+                'Pagina nog niet in de database',
+                'Deze pagina staat nog niet in de database. Draai in de Terminal: php scripts/seed-content.php',
+                self::BASE . 'paginas/',
+                'Terug naar de pagina\'s'
+            );
+        }
+
+        return $method === 'POST'
+            ? $this->pageSave($admin, $pageKey, $lang, $post, (int)$user['id'])
+            : $this->pageForm($admin, $pageKey, $lang, [], [], '', 200);
+    }
+
+    /**
+     * @param array<string, string> $old ingevoerde waarden (bij een fout), anders leeg
+     * @param array<string, string> $errors
+     */
+    private function pageForm(PageAdmin $admin, string $pageKey, string $lang, array $old, array $errors, string $formError, int $status): array
+    {
+        $editor = $admin->editor($pageKey, $lang);
+        if ($editor === null) {
+            return $this->pagesNotFound();
+        }
+
+        $publicUrl = '';
+        try {
+            $publicUrl = Router::fromConfig()->url($pageKey, $lang);
+        } catch (Throwable) {
+            $publicUrl = '';
+        }
+
+        $names = ['nl' => 'Nederlands', 'en' => 'Engels'];
+        $tabs = [];
+        foreach ($admin->languages() as $code) {
+            $tabs[] = ['code' => $code, 'label' => $names[$code] ?? strtoupper($code), 'current' => $code === $lang];
+        }
+
+        return $this->page('page-edit', [
+            'title' => 'Bewerken: ' . $editor['label'] . ' (' . ($names[$lang] ?? strtoupper($lang)) . ')',
+            'editor' => $editor,
+            'old' => $old,
+            'errors' => $errors,
+            'formError' => $formError,
+            'flash' => $status === 200 ? (string)Session::pull('flash_page', '') : '',
+            'tabs' => $tabs,
+            'langName' => $names[$lang] ?? strtoupper($lang),
+            'publicUrl' => $publicUrl,
+        ], $status);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function pageSave(PageAdmin $admin, string $pageKey, string $lang, array $post, int $userId): array
+    {
+        $result = $admin->validate($pageKey, $lang, $post);
+
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->pageForm($admin, $pageKey, $lang, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+        }
+        if ($result['errors'] !== []) {
+            $message = 'Er is niets opgeslagen. Controleer de gemarkeerde velden (' . count($result['errors']) . ').';
+            return $this->pageForm($admin, $pageKey, $lang, $result['old'], $result['errors'], $message, 422);
+        }
+
+        try {
+            $changed = $admin->save($pageKey, $lang, $result['values']);
+        } catch (Throwable $e) {
+            error_log('Paginabeheer: ' . $e->getMessage());
+            return $this->pageForm($admin, $pageKey, $lang, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+        }
+
+        // Alleen welke pagina en taal, nooit de inhoud zelf.
+        $this->log($userId, 'page_saved', $pageKey . ':' . $lang);
+        Session::set('flash_page', $changed > 0 ? 'De wijzigingen zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+        return $this->redirect(303, self::BASE . 'paginas/' . $pageKey . '/' . $lang . '/');
+    }
+
+    private function pagesNotFound(): array
+    {
+        return $this->notice(404, 'Pagina niet gevonden', 'Deze pagina of taal bestaat niet.', self::BASE . 'paginas/', 'Naar de pagina\'s');
+    }
+
+    private function log(int $userId, string $event, string $detail): void
+    {
+        try {
+            $insert = $this->pdo->prepare('INSERT INTO admin_log (user_id, event, detail, ip_hash, created_at) VALUES (?, ?, ?, ?, ?)');
+            $insert->execute([$userId, $event, mb_substr($detail, 0, 255), Security::ipHash(), gmdate('Y-m-d H:i:s')]);
+        } catch (Throwable) {
+            // Het logboek mag het opslaan nooit blokkeren.
+        }
     }
 
     /** @param array<string, mixed> $post */

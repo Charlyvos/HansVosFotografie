@@ -14,6 +14,9 @@
 <?php if (!empty($user)): ?>
 <header class="admin-bar">
     <a class="admin-bar__title" href="/beheer/">Beheer</a>
+    <nav class="admin-bar__nav" aria-label="Beheer">
+        <a href="/beheer/paginas/">Pagina's</a>
+    </nav>
     <div class="admin-bar__user">
         <span><?= e($user['name']) ?></span>
         <form method="post" action="/beheer/uitloggen/">

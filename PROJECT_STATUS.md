@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-Laatst bijgewerkt: 29 november 2026
+Laatst bijgewerkt: 6 december 2026
 
 ## Klaar
 
@@ -15,6 +15,7 @@ Laatst bijgewerkt: 29 november 2026
 - **Diensten:** geen herhaalde portfolioknoppen meer; een algemene verwijzing onderaan.
 - **Contactformulier:** werkt op homepage en contactpagina, met validatie, formuliertoken, verborgen veld, beperking per uur, eigen SMTP-client (of `mail()`), lokaal als `.eml`-bestand. Zie `docs/CONTACT_FORM.md`.
 - **SEO:** unieke title en beschrijving per pagina en taal, canonical, hreflang, Open Graph, JSON-LD (WebSite, Person), `sitemap.xml`, `robots.txt` (blokkeert alles zolang `noindex` aan staat).
+- **CMS, mijlpaal 2b (centraal paginabeheer):** `/beheer/paginas/` met overzicht van alle zeven pagina's (NL/EN aanwezig, status) en een editor per pagina en taal met alleen de velden van het paginatype, validatie aan de serverkant, CSRF, alles-of-niets opslaan en logboek. De zes diensten zijn bewerkbaar op de dienstenpagina. Geen databasewijziging, publieke site ongewijzigd. Zie `docs/CMS.md`. Nieuwe tests: `tests/pages.php`; de code is zonder PHP-runtime geschreven en nog niet lokaal uitgevoerd.
 - Tests: `bash scripts/dev.sh test` (router, vertalingen, bento-indeling, portfolio in database, import met omgevingscontrole, alle pagina's NL/EN, homepage, masonry, oude URL's, contactformulier, SEO, databaseschema). Laatste uitkomst van de gebruiker, op de vorige versie: 103 controles, 98 geslaagd, 5 mislukt (alle vijf de foto-import). Op deze versie zijn de tests nog niet uitgevoerd.
 
 ## Technische keuzes
