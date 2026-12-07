@@ -83,31 +83,12 @@ $describe = static fn (string $name): string => isset($errors[$name])
         </fieldset>
 <?php endforeach; ?>
 
-<?php foreach ($editor['items'] as $group => $items): ?>
-<?php if ($items === []) { continue; } ?>
+<?php if (!empty($editor['manage'])): ?>
         <fieldset>
             <legend>Diensten</legend>
-            <p class="hint">Elke dienst heeft een titel en een tekst. Het anker (het deel na het #-teken in de link) staat vast, zodat bestaande links blijven werken.</p>
-<?php foreach ($items as $n => $item): ?>
-<?php
-    $titleName = 'item:' . $group . ':' . $item['key'] . ':title';
-    $bodyName = 'item:' . $group . ':' . $item['key'] . ':body';
-    $titleId = $domId($titleName);
-    $bodyId = $domId($bodyName);
-?>
-            <div class="item">
-                <h2 class="item__title"><?= (int)$n + 1 ?>. <?= e($item['title']) ?></h2>
-                <p class="hint">Anker: <code>#<?= e($item['slug']) ?></code></p>
-                <label for="<?= e($titleId) ?>">Titel</label>
-                <input id="<?= e($titleId) ?>" name="i[<?= e($group) ?>][<?= e($item['key']) ?>][title]" type="text" maxlength="<?= (int)\App\Admin\PageAdmin::TEXT_MAX ?>" value="<?= e($value($titleName, $item['title'])) ?>" required<?= $describe($titleName) ?>>
-                <?= $error($titleName) ?>
-                <label for="<?= e($bodyId) ?>">Tekst</label>
-                <textarea id="<?= e($bodyId) ?>" name="i[<?= e($group) ?>][<?= e($item['key']) ?>][body]" rows="3" maxlength="<?= (int)\App\Admin\PageAdmin::LONGTEXT_MAX ?>" required<?= $describe($bodyName) ?>><?= e($value($bodyName, $item['body'])) ?></textarea>
-                <?= $error($bodyName) ?>
-            </div>
-<?php endforeach; ?>
+            <p>De diensten zelf (titels, teksten, volgorde, publicatie en homepage) beheert u in een eigen onderdeel: <a href="<?= e($editor['manage']['url']) ?>"><?= e($editor['manage']['label']) ?></a>. Wat u hier wijzigt gaat alleen over de teksten op de pagina zelf.</p>
         </fieldset>
-<?php endforeach; ?>
+<?php endif; ?>
 
         <div class="actions">
             <button class="btn" type="submit">Opslaan (<?= e($langName) ?>)</button>

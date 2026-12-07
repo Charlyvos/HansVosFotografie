@@ -17,6 +17,7 @@
         <div class="service-grid">
 <?php foreach ($services as $i => $service): ?>
             <article class="service" id="<?= e($service['slug']) ?>" data-reveal style="--d: <?= number_format(($i % 3) * 0.08, 2, '.', '') ?>s">
+<?php foreach ($service['aliases'] ?? [] as $alias): ?><span class="anchor-alias" id="<?= e($alias) ?>"></span><?php endforeach; ?>
                 <?= partial('photo', ['slot' => $service['slot'], 'label' => $service['title'], 'alt' => '', 'class' => 'photo--service', 'sizes' => '(min-width: 62em) 30vw, (min-width: 48em) 45vw, 100vw']) ?>
                 <h3 class="service__title"><?= e($service['title']) ?></h3>
                 <p class="service__text"><?= e($service['text']) ?></p>

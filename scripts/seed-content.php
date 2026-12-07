@@ -29,7 +29,7 @@ use App\Core\Database;
 use App\Core\Migrator;
 
 /**
- * Welke tabellen en kolommen de inhoud nodig heeft (migratie 003). Alleen lezen, nooit schrijven.
+ * Welke tabellen en kolommen de inhoud nodig heeft (migratie 003 en 004). Alleen lezen, nooit schrijven.
  *
  * @return list<string> wat ontbreekt
  */
@@ -39,7 +39,7 @@ function seedMissingSchema(PDO $pdo): array
         'pages' => 'page_key, page_type, is_system, sort_order',
         'page_translations' => 'page_id, lang, title, seo_title, seo_description, slug, is_published',
         'page_content' => 'page_id, lang, field_key, field_type, field_value, origin',
-        'page_items' => 'page_id, item_group, item_key, sort_order, is_visible',
+        'page_items' => 'page_id, item_group, item_key, sort_order, is_visible, is_featured, archived_at',
         'page_item_translations' => 'item_id, lang, slug, title, body',
     ];
     $missing = [];

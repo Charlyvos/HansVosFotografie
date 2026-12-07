@@ -3,11 +3,10 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Core\Content;
-
 /**
  * Inhoud uit config/placeholder_content.php (categorieen, video's, publicaties) en de lijst met diensten.
- * De diensten komen uit de database (zie App\Core\Content) en vallen terug op config/placeholder_content.php.
+ * De diensten komen uit de database (zie App\Models\Services). Alleen als er nog helemaal geen diensten in de
+ * database staan, geldt de lijst uit config/placeholder_content.php.
  * De rest wordt later vervangen door databasemodellen met dezelfde uitvoer.
  */
 final class PlaceholderContent
@@ -29,16 +28,16 @@ final class PlaceholderContent
     }
 
     /**
-     * De zes diensten, op volgorde. Uit de database als die volledig is, anders uit de configuratie.
+     * De publiek zichtbare diensten, op volgorde van het CMS. Staan er diensten in de database, dan is dat de enige
+     * bron (ook als er geen enkele zichtbaar is). De configuratie geldt alleen voor een database zonder diensten.
      * 'text' is leeg als de tekst uit het taalbestand moet komen (zie PageController::services).
      *
-     * @return list<array{key: string, slug: string, title: string, text?: string}>
+     * @return list<array{key: string, slug: string, title: string, text?: string, featured: bool, aliases: list<string>}>
      */
     public static function services(string $lang): array
     {
-        $fromDatabase = Content::items('services', 'services', $lang);
-        if ($fromDatabase !== []) {
-            return $fromDatabase;
+        if (Services::seeded()) {
+            return Services::published($lang);
         }
         return self::configServices($lang);
     }
@@ -52,6 +51,8 @@ final class PlaceholderContent
                 'key' => (string)$s['key'],
                 'slug' => (string)($s['slug'][$lang] ?? ''),
                 'title' => (string)($s['title'][$lang] ?? ''),
+                'featured' => !empty($s['featured']),
+                'aliases' => [],
             ];
         }
         return $items;

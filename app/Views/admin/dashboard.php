@@ -4,6 +4,6 @@
 <section class="panel">
     <h1>Welkom, <?= e($user['name']) ?></h1>
     <p>U bent ingelogd in het beheer.</p>
-    <p><a class="btn" href="/beheer/paginas/">Pagina's beheren</a></p>
+    <p><a class="btn" href="/beheer/paginas/">Pagina's beheren</a> <a class="btn" href="/beheer/diensten/">Diensten beheren</a></p>
     <p class="hint">De mediabibliotheek, het portfolio, de navigatie en de website-instellingen volgen in latere mijlpalen.</p>
 </section>

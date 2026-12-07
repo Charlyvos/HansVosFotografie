@@ -16,6 +16,7 @@
     <a class="admin-bar__title" href="/beheer/">Beheer</a>
     <nav class="admin-bar__nav" aria-label="Beheer">
         <a href="/beheer/paginas/">Pagina's</a>
+        <a href="/beheer/diensten/">Diensten</a>
     </nav>
     <div class="admin-bar__user">
         <span><?= e($user['name']) ?></span>

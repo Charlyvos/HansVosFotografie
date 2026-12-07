@@ -170,11 +170,6 @@ $form = static function (PDO $pdo, string $page, string $lang): array {
             $post['f'][$field['key']] = $field['value'];
         }
     }
-    foreach ($editor['items'] as $group => $items) {
-        foreach ($items as $item) {
-            $post['i'][$group][$item['key']] = ['title' => $item['title'], 'body' => $item['body']];
-        }
-    }
     return $post;
 };
 
@@ -231,7 +226,7 @@ try {
     check('Alle zeven pagina\'s staan in het overzicht, met hun naam', $namesOk && substr_count($body, 'btn btn--small') === 7 && count($schema) === 7);
     check('De 404-pagina staat niet in het overzicht en is niet bewerkbaar', !str_contains($body, '/beheer/paginas/404/'));
     check('Elke pagina heeft een bewerkactie naar de editor', str_contains($body, 'href="/beheer/paginas/home/"') && str_contains($body, 'href="/beheer/paginas/services/"') && str_contains($body, 'href="/beheer/paginas/workshops/"'));
-    check('Paginatypen worden getoond', str_contains($body, 'Homepage') && str_contains($body, 'Diensten (zes onderdelen)') && str_contains($body, 'Contact (formulier)'));
+    check('Paginatypen worden getoond', str_contains($body, 'Homepage') && str_contains($body, 'Diensten (eigen beheer onder Diensten)') && str_contains($body, 'Contact (formulier)'));
     check('Nederlands en Engels: alles aanwezig bij elke pagina (14 keer)', substr_count($body, 'Aanwezig') === 14 && !str_contains($body, 'Onvolledig'));
     check('Status: zeven pagina\'s gepubliceerd', substr_count($body, 'Gepubliceerd') === 7);
     check('Home en Contact zijn als systeempagina herkenbaar', substr_count($body, 'Systeempagina') === 2);
@@ -244,7 +239,7 @@ try {
     $overview = (new PageAdmin($pdo))->overview();
     check('Het overzicht volgt de volgorde van het schema', array_column($overview, 'key') === ['home', 'portfolio', 'about', 'services', 'prints', 'workshops', 'contact']);
     $homeFields = count($schema['home']['fields']);
-    check('Aantal velden per pagina klopt met het schema', $overview[0]['langs']['nl']['total'] === $homeFields && $overview[0]['langs']['nl']['filled'] === $homeFields && $overview[3]['langs']['en']['total'] === count($schema['services']['fields']) + 6);
+    check('Aantal velden per pagina klopt met het schema', $overview[0]['langs']['nl']['total'] === $homeFields && $overview[0]['langs']['nl']['filled'] === $homeFields && $overview[3]['langs']['en']['total'] === count($schema['services']['fields']));
 
     // Ontbrekende Engelse inhoud
     $pdo->exec("DELETE FROM page_content WHERE lang = 'en' AND field_key = 'home.hero.cta'");
@@ -329,10 +324,8 @@ try {
     check('Alle pagina\'s in NL en EN: precies de velden van dat paginatype' . ($detail !== '' ? ' (mis:' . $detail . ')' : ''), $allPages);
 
     $html = (string)$ctl->handle('GET', '/beheer/paginas/services/nl/', [], [])['body'];
-    check('Diensten: zes onderdelen met titel en tekst, anker vast', substr_count($html, '][title]"') === 6 && substr_count($html, '][body]"') === 6 && str_contains($html, 'name="i[services][drone][title]"') && str_contains($html, '<code>#dronefotografie</code>') && str_contains($html, 'name="f[services.intro]"'));
-    $html = (string)$ctl->handle('GET', '/beheer/paginas/services/en/', [], [])['body'];
-    check('Diensten (Engels): Engelse titels en ankers', str_contains($html, '<code>#drone-photography</code>') && str_contains($html, 'value="Drone photography"'));
-    check('Alleen de dienstenpagina heeft onderdelen', !str_contains((string)$ctl->handle('GET', '/beheer/paginas/portfolio/nl/', [], [])['body'], 'name="i[') && !str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/nl/', [], [])['body'], 'name="i['));
+    check('Dienstenpagina: de velden van de pagina zelf en een verwijzing naar het dienstenbeheer, geen dienstvelden', str_contains($html, 'name="f[services.intro]"') && str_contains($html, 'href="/beheer/diensten/">Diensten beheren</a>') && !str_contains($html, 'name="i['));
+    check('Alleen de dienstenpagina verwijst naar het dienstenbeheer', str_contains($html, 'Diensten beheren') && !str_contains((string)$ctl->handle('GET', '/beheer/paginas/portfolio/nl/', [], [])['body'], 'Diensten beheren') && !str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/nl/', [], [])['body'], 'Diensten beheren'));
     check('Over Hans heet nog steeds Stijl, niet Visie', str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/nl/', [], [])['body'], '<legend>Stijl</legend>') && !str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/nl/', [], [])['body'], 'Visie'));
     check('Portfolio: alleen de tekstvelden, geen beheer van categorieën of foto\'s', substr_count((string)$ctl->handle('GET', '/beheer/paginas/portfolio/nl/', [], [])['body'], 'name="f[') === 2);
     check('Publieke pagina is te openen vanuit de editor', str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/nl/', [], [])['body'], 'href="/over-hans/" target="_blank" rel="noopener"') && str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/en/', [], [])['body'], 'href="/en/about/"'));
@@ -399,20 +392,16 @@ try {
     $ctl->handle('POST', '/beheer/paginas/about/en/', [], $post);
     check('Engelse inhoud wordt apart opgeslagen zonder de Nederlandse te raken', str_contains($pages->show('about', 'en'), 'New English paragraph.') && str_contains($pages->show('about', 'nl'), 'Nieuwe eerste alinea.') && !str_contains($pages->show('about', 'nl'), 'New English paragraph.'));
 
-    // Diensten
+    // Diensten horen bij het dienstenbeheer: de pagina-editor wijzigt alleen de paginateksten
     $pdo = $fresh();
     $ctl = $loggedIn($pdo);
+    $itemsBefore = md5((string)json_encode($pdo->query('SELECT * FROM page_item_translations ORDER BY item_id, lang')->fetchAll(PDO::FETCH_ASSOC)));
     $post = $form($pdo, 'services', 'en');
-    $post['i']['services']['drone'] = ['title' => 'Aerial photography', 'body' => 'New drone text.'];
     $post['f']['services.intro_title'] = 'Commissions';
+    $post['i']['services']['drone'] = ['title' => 'Aerial photography', 'body' => 'New drone text.'];
     $r = $ctl->handle('POST', '/beheer/paginas/services/en/', [], $post);
-    $droneId = scalar($pdo, "SELECT id FROM page_items WHERE item_key = 'drone'");
-    check('Dienst bewerken: opgeslagen in de database, anker ongewijzigd', $r['status'] === 303 && text($pdo, "SELECT title FROM page_item_translations WHERE item_id = {$droneId} AND lang = 'en'") === 'Aerial photography' && text($pdo, "SELECT body FROM page_item_translations WHERE item_id = {$droneId} AND lang = 'en'") === 'New drone text.' && text($pdo, "SELECT slug FROM page_item_translations WHERE item_id = {$droneId} AND lang = 'en'") === 'drone-photography');
-    check('Alleen die ene dienst is als bewerkt gemarkeerd', scalar($pdo, "SELECT COUNT(*) FROM page_item_translations WHERE origin = 'edited'") === 1 && text($pdo, "SELECT title FROM page_item_translations WHERE item_id = {$droneId} AND lang = 'nl'") === 'Dronefotografie');
     $servicesEn = (new PageController($router))->show('services', 'en');
-    $homeEn = (new PageController($router))->show('home', 'en');
-    check('Publieke site: nieuwe dienst op de dienstenpagina, in de homepage en in het menu', str_contains($servicesEn, 'Aerial photography') && str_contains($servicesEn, 'New drone text.') && str_contains($servicesEn, 'id="drone-photography"') && str_contains($homeEn, 'Aerial photography') && str_contains($servicesEn, 'href="/en/services/#drone-photography">Aerial photography<'));
-    check('Publieke site: Nederlandse diensten ongewijzigd', str_contains((new PageController($router))->show('services', 'nl'), 'Dronefotografie') && str_contains($servicesEn, 'Commissions'));
+    check('Dienstenpagina: de paginatekst wordt opgeslagen, dienstgegevens uit het formulier worden genegeerd', $r['status'] === 303 && str_contains($servicesEn, 'Commissions') && !str_contains($servicesEn, 'Aerial photography') && md5((string)json_encode($pdo->query('SELECT * FROM page_item_translations ORDER BY item_id, lang')->fetchAll(PDO::FETCH_ASSOC))) === $itemsBefore);
 
     // Alle pagina's ongewijzigd opslaan verandert niets
     echo "\nOngewijzigd opslaan\n";
@@ -527,15 +516,6 @@ try {
     $r = $ctl->handle('POST', '/beheer/paginas/about/nl/', [], $post);
     check('Alles of niets: een fout verhindert ook het opslaan van de geldige velden', $r['status'] === 422 && snapshot($pdo) === $before && str_contains((string)$r['body'], 'value="Ook geldig"'));
 
-    // Fouten bij onderdelen
-    $post = $form($pdo, 'services', 'nl');
-    $post['i']['services']['bouw'] = ['title' => 'x'];
-    $post['i']['services']['construction']['title'] = '';
-    unset($post['i']['services']['drone']['body']);
-    $r = $ctl->handle('POST', '/beheer/paginas/services/nl/', [], $post);
-    $body = (string)$r['body'];
-    check('Dienst zonder titel of zonder tekst wordt geweigerd', $r['status'] === 422 && str_contains($body, 'De titel mag niet leeg zijn.') && str_contains($body, 'De tekst mag niet leeg zijn.') && snapshot($pdo) === $before);
-
     // Onbekende velden
     $pdo = $fresh();
     $ctl = $loggedIn($pdo);
@@ -552,11 +532,11 @@ try {
     // Een fout in de database draait alles terug
     $pdo = $fresh();
     $ctl = $loggedIn($pdo);
-    $pdo->exec("CREATE TRIGGER test_blokkeer BEFORE UPDATE ON page_item_translations BEGIN SELECT RAISE(ABORT, 'test'); END");
+    $pdo->exec("CREATE TRIGGER test_blokkeer BEFORE UPDATE ON page_content WHEN NEW.field_key = 'services.intro' BEGIN SELECT RAISE(ABORT, 'test'); END");
     $before = snapshot($pdo);
     $post = $form($pdo, 'services', 'nl');
     $post['f']['services.intro_title'] = 'Nieuwe titel';
-    $post['i']['services']['drone']['title'] = 'Nieuwe dienst';
+    $post['f']['services.intro'] = 'Nieuwe introductie';
     $r = $ctl->handle('POST', '/beheer/paginas/services/nl/', [], $post);
     check('Databasefout tijdens opslaan: melding en alles teruggedraaid', $r['status'] === 500 && str_contains((string)$r['body'], 'Opslaan is mislukt') && snapshot($pdo) === $before);
 
@@ -615,7 +595,7 @@ try {
 
     // ------------------------------------------------------------ bestaande inhoud en structuur
     echo "\nBestaande inhoud en structuur\n";
-    check('Er is geen nieuwe databasemigratie nodig (nog steeds 001, 002 en 003)', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql']);
+    check('Het paginabeheer heeft zelf geen migratie nodig (de bestaande migraties 001 tot en met 004)', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql']);
     $views = true;
     foreach (['pages', 'page-edit'] as $view) {
         $views = $views && is_file(base_path('app/Views/admin/' . $view . '.php'));

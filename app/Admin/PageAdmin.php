@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace App\Admin;
 
 use App\Core\Content;
-use App\Models\PlaceholderContent;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -12,9 +11,9 @@ use Throwable;
 /**
  * Centraal paginabeheer (mijlpaal 2b): overzicht, formulier, validatie en opslaan van de inhoud van de vaste pagina's.
  *
- * - Gebruikt alleen de bestaande tabellen uit migratie 001 en 003 (pages, page_translations, page_content,
- *   page_items, page_item_translations) en het schema uit config/page_types.php (via App\Core\Content).
- * - Er is geen databasewijziging nodig.
+ * - Gebruikt alleen de tabellen pages, page_translations en page_content en het schema uit config/page_types.php
+ *   (via App\Core\Content). Er is geen databasewijziging nodig.
+ * - De diensten (herhaalde onderdelen) worden niet hier beheerd maar in App\Admin\ServiceAdmin (mijlpaal 2c).
  * - Alle SQL gebruikt prepared statements met alleen vaste tekst in de query. Standaard-SQL, dus SQLite en MySQL.
  * - Opslaan is alles of niets: bij een validatiefout wordt niets geschreven. Per keer wordt een pagina in een taal
  *   opgeslagen; de andere taal en andere pagina's blijven onaangeraakt.
@@ -34,7 +33,7 @@ final class PageAdmin
         'home' => 'Homepage',
         'portfolio' => 'Portfolio (tabs per categorie)',
         'about' => 'Over Hans',
-        'services' => 'Diensten (zes onderdelen)',
+        'services' => 'Diensten (eigen beheer onder Diensten)',
         'prints' => 'Fotoprints',
         'workshops' => 'Workshops',
         'contact' => 'Contact (formulier)',
@@ -110,30 +109,12 @@ final class PageAdmin
             }
         }
 
-        $statement = $this->pdo->query(
-            'SELECT i.page_id, i.item_group, t.lang, t.slug, t.title, t.body '
-            . 'FROM page_items i JOIN page_item_translations t ON t.item_id = i.id'
-        );
-        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $pageKey = $idToKey[(int)$row['page_id']] ?? null;
-            if ($pageKey === null || !isset($schema[$pageKey]['items'][(string)$row['item_group']])) {
-                continue;
-            }
-            if (trim((string)($row['slug'] ?? '')) !== '' && trim((string)($row['title'] ?? '')) !== '' && trim((string)($row['body'] ?? '')) !== '') {
-                $lang = (string)$row['lang'];
-                $filled[$pageKey][$lang] = ($filled[$pageKey][$lang] ?? 0) + 1;
-            }
-        }
-
         $rows = [];
         $sorted = $schema;
         uasort($sorted, static fn(array $a, array $b): int => $a['sort'] <=> $b['sort']);
 
         foreach ($sorted as $pageKey => $page) {
             $total = count($page['fields']);
-            foreach (array_keys($page['items']) as $group) {
-                $total += $this->expectedItems((string)$group);
-            }
 
             $db = $pages[$pageKey] ?? null;
             $pageId = $db !== null ? (int)$db['id'] : 0;
@@ -200,7 +181,7 @@ final class PageAdmin
      *
      * Een veld zonder waarde in de database toont de tekst uit lang/*.php: dat is ook wat de site dan toont.
      *
-     * @return array{key: string, label: string, type: string, typeLabel: string, locked: bool, lang: string, meta: array{title: string, seo_title: string, seo_description: string}, sections: list<array{key: string, label: string, fields: list<array{key: string, type: string, label: string, value: string}>}>, items: array<string, list<array{key: string, slug: string, title: string, body: string}>>}|null
+     * @return array{key: string, label: string, type: string, typeLabel: string, locked: bool, lang: string, meta: array{title: string, seo_title: string, seo_description: string}, sections: list<array{key: string, label: string, fields: list<array{key: string, type: string, label: string, value: string}>}>, manage: array{url: string, label: string}|null}|null
      */
     public function editor(string $pageKey, string $lang): ?array
     {
@@ -246,11 +227,6 @@ final class PageAdmin
         $title = trim((string)($row['title'] ?? ''));
         $description = trim((string)($row['seo_description'] ?? ''));
 
-        $items = [];
-        foreach (array_keys($schema['items']) as $group) {
-            $items[(string)$group] = $this->items($pageId, (string)$group, $lang, $messages);
-        }
-
         $type = (string)$page['page_type'];
         return [
             'key' => $pageKey,
@@ -265,7 +241,7 @@ final class PageAdmin
                 'seo_description' => $description !== '' ? $description : (is_string($defaultDescription) ? $defaultDescription : ''),
             ],
             'sections' => $sections,
-            'items' => $items,
+            'manage' => $schema['items'] !== [] ? ['url' => '/beheer/diensten/', 'label' => 'Diensten beheren'] : null,
         ];
     }
 
@@ -275,15 +251,15 @@ final class PageAdmin
      * Controleert en normaliseert het formulier van een pagina in een taal.
      *
      * 'values' bevat de schone waarden voor save(). 'errors' heeft platte sleutels: title, seo_title, seo_description,
-     * field:{veldsleutel} en item:{groep}:{onderdeel}:{title|body}. 'old' bevat dezelfde sleutels met de
+     * field:{veldsleutel}. 'old' bevat dezelfde sleutels met de
      * ingevoerde (schoongemaakte) tekst, om het formulier opnieuw te tonen.
      *
      * @param array<string, mixed> $post
-     * @return array{values: array{title: string, seo_title: string, seo_description: string, fields: array<string, string>, items: array<string, array<string, array{title: string, body: string}>>}, errors: array<string, string>, old: array<string, string>}
+     * @return array{values: array{title: string, seo_title: string, seo_description: string, fields: array<string, string>}, errors: array<string, string>, old: array<string, string>}
      */
     public function validate(string $pageKey, string $lang, array $post): array
     {
-        $values = ['title' => '', 'seo_title' => '', 'seo_description' => '', 'fields' => [], 'items' => []];
+        $values = ['title' => '', 'seo_title' => '', 'seo_description' => '', 'fields' => []];
         $errors = [];
         $old = [];
 
@@ -292,7 +268,6 @@ final class PageAdmin
             return ['values' => $values, 'errors' => $errors, 'old' => $old];
         }
         $schema = Content::schema()[$pageKey];
-        $page = $this->pageRow($pageKey);
 
         // Paginagegevens
         $title = self::normalize($post['title'] ?? null, false);
@@ -345,43 +320,6 @@ final class PageAdmin
             }
         }
 
-        // Herhaalde onderdelen (de zes diensten). Alleen onderdelen die al in de database staan.
-        $postedItems = is_array($post['i'] ?? null) ? $post['i'] : [];
-        foreach (array_keys($schema['items']) as $group) {
-            $group = (string)$group;
-            $groupPost = is_array($postedItems[$group] ?? null) ? $postedItems[$group] : [];
-            $itemKeys = $page !== null ? $this->itemKeys((int)$page['id'], $group) : [];
-            foreach ($itemKeys as $itemKey) {
-                $itemPost = is_array($groupPost[$itemKey] ?? null) ? $groupPost[$itemKey] : [];
-
-                $itemTitle = self::normalize(array_key_exists('title', $itemPost) ? $itemPost['title'] : '', false);
-                $titleKey = 'item:' . $group . ':' . $itemKey . ':title';
-                $old[$titleKey] = $itemTitle ?? '';
-                if ($itemTitle === null) {
-                    $errors[$titleKey] = 'Vul een geldige tekst in.';
-                } elseif ($itemTitle === '') {
-                    $errors[$titleKey] = 'De titel mag niet leeg zijn.';
-                } elseif (mb_strlen($itemTitle) > self::TEXT_MAX) {
-                    $errors[$titleKey] = 'De titel mag hooguit ' . self::TEXT_MAX . ' tekens bevatten.';
-                }
-
-                $itemBody = self::normalize(array_key_exists('body', $itemPost) ? $itemPost['body'] : '', true);
-                $bodyKey = 'item:' . $group . ':' . $itemKey . ':body';
-                $old[$bodyKey] = $itemBody ?? '';
-                if ($itemBody === null) {
-                    $errors[$bodyKey] = 'Vul een geldige tekst in.';
-                } elseif ($itemBody === '') {
-                    $errors[$bodyKey] = 'De tekst mag niet leeg zijn.';
-                } elseif (mb_strlen($itemBody) > self::LONGTEXT_MAX) {
-                    $errors[$bodyKey] = 'De tekst mag hooguit ' . self::LONGTEXT_MAX . ' tekens bevatten.';
-                }
-
-                if (!isset($errors[$titleKey]) && !isset($errors[$bodyKey])) {
-                    $values['items'][$group][$itemKey] = ['title' => (string)$itemTitle, 'body' => (string)$itemBody];
-                }
-            }
-        }
-
         return ['values' => $values, 'errors' => $errors, 'old' => $old];
     }
 
@@ -390,8 +328,8 @@ final class PageAdmin
     /**
      * Slaat gevalideerde waarden op (resultaat van validate() zonder fouten). Alles of niets.
      *
-     * @param array{title: string, seo_title: string, seo_description: string, fields: array<string, string>, items: array<string, array<string, array{title: string, body: string}>>} $values
-     * @return int aantal rijen dat is gewijzigd of aangemaakt (paginagegevens, velden en onderdelen)
+     * @param array{title: string, seo_title: string, seo_description: string, fields: array<string, string>} $values
+     * @return int aantal rijen dat is gewijzigd of aangemaakt (paginagegevens en velden)
      */
     public function save(string $pageKey, string $lang, array $values): int
     {
@@ -404,7 +342,6 @@ final class PageAdmin
         }
         $schema = Content::schema()[$pageKey];
         $pageId = (int)$page['id'];
-        $messages = self::messages($lang);
         $now = gmdate('Y-m-d H:i:s');
         $changed = 0;
 
@@ -458,57 +395,6 @@ final class PageAdmin
                     $insert->execute([$pageId, $lang, $fieldKey, $type, $value, 'edited', $now]);
                 }
                 $changed++;
-            }
-
-            // Onderdelen
-            foreach ($values['items'] as $group => $items) {
-                if (!isset($schema['items'][$group])) {
-                    continue;
-                }
-                $defaults = $this->itemDefaults($group, $lang, $messages);
-                foreach ($items as $itemKey => $item) {
-                    $find = $this->pdo->prepare('SELECT id FROM page_items WHERE page_id = ? AND item_group = ? AND item_key = ?');
-                    $find->execute([$pageId, $group, $itemKey]);
-                    $itemId = $find->fetchColumn();
-                    if ($itemId === false) {
-                        continue;
-                    }
-                    $itemId = (int)$itemId;
-
-                    $current = $this->pdo->prepare('SELECT slug, title, body FROM page_item_translations WHERE item_id = ? AND lang = ?');
-                    $current->execute([$itemId, $lang]);
-                    $row = $current->fetch(PDO::FETCH_ASSOC);
-
-                    if (!is_array($row)) {
-                        $slug = $defaults[$itemKey]['slug'] ?? '';
-                        if ($slug === '') {
-                            throw new RuntimeException('Het anker van een onderdeel ontbreekt en kan niet worden aangevuld.');
-                        }
-                        $insert = $this->pdo->prepare(
-                            'INSERT INTO page_item_translations (item_id, lang, slug, title, body, origin) VALUES (?, ?, ?, ?, ?, ?)'
-                        );
-                        $insert->execute([$itemId, $lang, $slug, $item['title'], $item['body'], 'edited']);
-                    } else {
-                        $slug = trim((string)($row['slug'] ?? ''));
-                        $slugMissing = $slug === '';
-                        if (!$slugMissing && (string)($row['title'] ?? '') === $item['title'] && (string)($row['body'] ?? '') === $item['body']) {
-                            continue;
-                        }
-                        if ($slugMissing) {
-                            $slug = $defaults[$itemKey]['slug'] ?? '';
-                            if ($slug === '') {
-                                throw new RuntimeException('Het anker van een onderdeel ontbreekt en kan niet worden aangevuld.');
-                            }
-                        }
-                        $update = $this->pdo->prepare(
-                            "UPDATE page_item_translations SET slug = ?, title = ?, body = ?, origin = 'edited' WHERE item_id = ? AND lang = ?"
-                        );
-                        $update->execute([$slug, $item['title'], $item['body'], $itemId, $lang]);
-                    }
-                    $touch = $this->pdo->prepare('UPDATE page_items SET updated_at = ? WHERE id = ?');
-                    $touch->execute([$now, $itemId]);
-                    $changed++;
-                }
             }
 
             if ($changed > 0) {
@@ -579,72 +465,6 @@ final class PageAdmin
             $out[(string)$row['field_key']] = true;
         }
         return $out;
-    }
-
-    /** @return list<string> */
-    private function itemKeys(int $pageId, string $group): array
-    {
-        $statement = $this->pdo->prepare('SELECT item_key FROM page_items WHERE page_id = ? AND item_group = ? ORDER BY sort_order, id');
-        $statement->execute([$pageId, $group]);
-        return array_map('strval', $statement->fetchAll(PDO::FETCH_COLUMN));
-    }
-
-    /**
-     * @param array<string, mixed> $messages
-     * @return list<array{key: string, slug: string, title: string, body: string}>
-     */
-    private function items(int $pageId, string $group, string $lang, array $messages): array
-    {
-        $statement = $this->pdo->prepare(
-            'SELECT i.item_key, t.slug, t.title, t.body FROM page_items i '
-            . 'LEFT JOIN page_item_translations t ON t.item_id = i.id AND t.lang = ? '
-            . 'WHERE i.page_id = ? AND i.item_group = ? ORDER BY i.sort_order, i.id'
-        );
-        $statement->execute([$lang, $pageId, $group]);
-        $defaults = $this->itemDefaults($group, $lang, $messages);
-
-        $out = [];
-        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $key = (string)$row['item_key'];
-            $slug = trim((string)($row['slug'] ?? ''));
-            $title = trim((string)($row['title'] ?? ''));
-            $body = trim((string)($row['body'] ?? ''));
-            $out[] = [
-                'key' => $key,
-                'slug' => $slug !== '' ? $slug : ($defaults[$key]['slug'] ?? ''),
-                'title' => $title !== '' ? $title : ($defaults[$key]['title'] ?? ''),
-                'body' => $body !== '' ? $body : ($defaults[$key]['body'] ?? ''),
-            ];
-        }
-        return $out;
-    }
-
-    /**
-     * Standaardwaarden van de onderdelen (de diensten uit config/placeholder_content.php en lang/*.php).
-     *
-     * @param array<string, mixed> $messages
-     * @return array<string, array{slug: string, title: string, body: string}>
-     */
-    private function itemDefaults(string $group, string $lang, array $messages): array
-    {
-        if ($group !== 'services') {
-            return [];
-        }
-        $out = [];
-        foreach (PlaceholderContent::configServices($lang) as $service) {
-            $text = self::dig($messages, 'services.items.' . $service['key'] . '.text');
-            $out[$service['key']] = [
-                'slug' => $service['slug'],
-                'title' => $service['title'],
-                'body' => is_string($text) ? $text : '',
-            ];
-        }
-        return $out;
-    }
-
-    private function expectedItems(string $group): int
-    {
-        return $group === 'services' ? count(PlaceholderContent::configServices('nl')) : 0;
     }
 
     /** @return array<string, mixed> */

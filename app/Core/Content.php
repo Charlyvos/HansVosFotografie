@@ -10,7 +10,7 @@ use Throwable;
  * Bewerkbare paginainhoud uit de database, met een veilige terugval.
  *
  * - De database is de bron voor de teksten die in config/page_types.php staan, voor de paginatitel (nav.*),
- *   de beschrijving (meta.*), de SEO-titel en de lijst met diensten.
+ *   de beschrijving (meta.*), de SEO-titel. De diensten staan in App\Models\Services.
  * - Is er niets in de database, ontbreken de tabellen, of is een waarde leeg, dan geeft deze klasse niets terug
  *   en gebruikt de site de tekst uit lang/*.php. De site toont dus nooit een lege pagina.
  * - Alleen sleutels uit config/page_types.php worden overgenomen. Een rij in de database voor een andere
@@ -23,9 +23,6 @@ final class Content
 
     /** @var array<string, array<string, string>> */
     private static array $values = [];
-
-    /** @var array<string, list<array{key: string, slug: string, title: string, text: string}>> */
-    private static array $items = [];
 
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $schema = null;
@@ -44,7 +41,6 @@ final class Content
     public static function reset(): void
     {
         self::$values = [];
-        self::$items = [];
     }
 
     /**
@@ -124,52 +120,10 @@ final class Content
         return self::values($lang)['seo_title.' . $pageKey] ?? null;
     }
 
-    /**
-     * Herhaalde onderdelen van een pagina (nu: de diensten), zichtbaar en op volgorde.
-     * Is er voor deze taal ook maar een onderdeel zonder titel of anker, dan komt er een lege lijst terug,
-     * zodat de site de standaardlijst gebruikt in plaats van een half gevulde.
-     *
-     * @return list<array{key: string, slug: string, title: string, text: string}>
-     */
-    public static function items(string $pageKey, string $group, string $lang): array
+    /** De verbinding die deze klasse gebruikt (ook voor App\Models\Services, zodat alles dezelfde database gebruikt). */
+    public static function pdo(): PDO
     {
-        $cacheKey = $pageKey . '|' . $group . '|' . $lang;
-        if (isset(self::$items[$cacheKey])) {
-            return self::$items[$cacheKey];
-        }
-
-        $list = [];
-        if (preg_match('/^[a-z]{2}$/', $lang) === 1) {
-            try {
-                $pdo = self::$pdo ?? Database::connection();
-                $statement = $pdo->prepare(
-                    'SELECT i.item_key, t.slug, t.title, t.body '
-                    . 'FROM page_items i '
-                    . 'JOIN pages p ON p.id = i.page_id '
-                    . 'LEFT JOIN page_item_translations t ON t.item_id = i.id AND t.lang = ? '
-                    . 'WHERE p.page_key = ? AND i.item_group = ? AND i.is_visible = 1 '
-                    . 'ORDER BY i.sort_order, i.id'
-                );
-                $statement->execute([$lang, $pageKey, $group]);
-                foreach ($statement->fetchAll() as $row) {
-                    $slug = trim((string)($row['slug'] ?? ''));
-                    $title = trim((string)($row['title'] ?? ''));
-                    if ($slug === '' || $title === '') {
-                        $list = [];
-                        break;
-                    }
-                    $list[] = [
-                        'key' => (string)$row['item_key'],
-                        'slug' => $slug,
-                        'title' => (string)$row['title'],
-                        'text' => (string)($row['body'] ?? ''),
-                    ];
-                }
-            } catch (Throwable) {
-                $list = [];
-            }
-        }
-        return self::$items[$cacheKey] = $list;
+        return self::$pdo ?? Database::connection();
     }
 
     /** @return array<string, string> */

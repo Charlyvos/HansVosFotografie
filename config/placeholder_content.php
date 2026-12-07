@@ -41,14 +41,15 @@ return [
         ],
     ],
 
+    // 'featured' => true: de dienst staat bij de eerste keer seeden op de homepage (daarna beheert het CMS dit).
     'services' => [
-        ['key' => 'architecture', 'slug' => ['nl' => 'architectuurfotografie', 'en' => 'architectural-photography'],
+        ['key' => 'architecture', 'featured' => true, 'slug' => ['nl' => 'architectuurfotografie', 'en' => 'architectural-photography'],
          'title' => ['nl' => 'Architectuurfotografie', 'en' => 'Architectural photography']],
-        ['key' => 'corporate', 'slug' => ['nl' => 'bedrijfsfotografie', 'en' => 'corporate-photography'],
+        ['key' => 'corporate', 'featured' => true, 'slug' => ['nl' => 'bedrijfsfotografie', 'en' => 'corporate-photography'],
          'title' => ['nl' => 'Bedrijfsfotografie', 'en' => 'Corporate photography']],
-        ['key' => 'construction', 'slug' => ['nl' => 'bouwfotografie', 'en' => 'construction-photography'],
+        ['key' => 'construction', 'featured' => true, 'slug' => ['nl' => 'bouwfotografie', 'en' => 'construction-photography'],
          'title' => ['nl' => 'Bouwfotografie', 'en' => 'Construction photography']],
-        ['key' => 'drone', 'slug' => ['nl' => 'dronefotografie', 'en' => 'drone-photography'],
+        ['key' => 'drone', 'featured' => true, 'slug' => ['nl' => 'dronefotografie', 'en' => 'drone-photography'],
          'title' => ['nl' => 'Dronefotografie', 'en' => 'Drone photography']],
         ['key' => 'people', 'slug' => ['nl' => 'mensen-aan-het-werk', 'en' => 'people-at-work'],
          'title' => ['nl' => 'Mensen aan het werk', 'en' => 'People at work']],

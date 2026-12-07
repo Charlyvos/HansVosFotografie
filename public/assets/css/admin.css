@@ -99,3 +99,15 @@ textarea:focus { outline: none; border-color: var(--ink); }
 .item__title { margin: 0; font-size: 1rem; font-weight: 500; }
 
 .field-error { margin: .25rem 0 0; font-size: .875rem; color: var(--error); }
+
+/* ---------- dienstenbeheer (mijlpaal 2c) ---------- */
+
+.admin-bar__nav { display: flex; gap: 1.5rem; }
+.inline-form { display: inline-block; margin: 0 .25rem .25rem 0; }
+.inline-form .btn { margin-top: 0; }
+.btn--ghost { color: var(--ink); background: transparent; border: 1px solid var(--line); }
+.btn--ghost:hover:not(:disabled) { background: var(--ink); color: var(--white); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.order { display: inline-block; min-width: 1.5rem; margin-right: .5rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.check { display: flex; align-items: flex-start; gap: .6rem; margin-top: .5rem; font-size: .9375rem; }
+.check input { width: auto; margin-top: .25rem; }

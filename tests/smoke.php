@@ -573,7 +573,7 @@ try {
     echo "\nDatabase\n";
     $pdo = Database::connect(['driver' => 'sqlite', 'sqlite' => ['path' => $work . '/schema.sqlite']]);
     $migrator = new Migrator($pdo, 'sqlite', base_path('database/migrations'));
-    check('Migraties 001, 002 en 003 worden uitgevoerd', $migrator->migrate() === ['001_initial', '002_cms_foundation', '003_page_content']);
+    check('Migraties 001 tot en met 004 worden uitgevoerd', $migrator->migrate() === ['001_initial', '002_cms_foundation', '003_page_content', '004_services_management']);
     check('Tweede keer uitvoeren doet niets', $migrator->migrate() === []);
 
     $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(PDO::FETCH_COLUMN);

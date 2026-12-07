@@ -46,6 +46,7 @@ Regels voor nieuwe migraties, zodat ze op beide werken:
 | `projects`, `project_translations` | Projecten en series, met titel, slug, locatie en SEO-velden per taal |
 | `photo_category`, `photo_project` | Veel-op-veel koppelingen met volgorde |
 | `pages`, `page_translations` | Paginateksten en SEO per taal |
+| `page_content`, `page_items`, `page_item_translations`, `page_item_slug_aliases` | Paginavelden en diensten (migratie 003 en 004, zie `docs/CONTENT.md` en `docs/CMS.md`). Diensten: `is_visible` gepubliceerd, `is_featured` homepage, `archived_at` gearchiveerd |
 | `settings` | Instellingen (sleutel en waarde) |
 | `redirects` | Redirects van oude URL's |
 | `users` | Beheerders (wachtwoord als hash) |

@@ -19,6 +19,10 @@ use Throwable;
  *   /beheer/             dashboard (alleen ingelogd; een eenvoudige welkomstpagina)
  *   /beheer/paginas/     paginaoverzicht (alleen ingelogd)
  *   /beheer/paginas/{pagina}/{taal}/   pagina-editor: GET toont het formulier, POST slaat op (alleen ingelogd, met CSRF-token)
+ *   /beheer/diensten/                  dienstenoverzicht (alleen ingelogd)
+ *   /beheer/diensten/nieuw/            nieuwe dienst: GET formulier, POST toevoegen
+ *   /beheer/diensten/{id}/             dienst bewerken: GET formulier, POST opslaan
+ *   /beheer/diensten/{id}/actie/       POST: archive, restore, up of down (met CSRF-token)
  *   /beheer/inloggen/    inlogformulier
  *   /beheer/uitloggen/   uitloggen (alleen POST, met CSRF-token)
  *   /beheer/installatie/ eerste beheerder aanmaken (alleen zolang er geen beheerder is en een installatiecode is ingesteld)
@@ -77,6 +81,9 @@ final class AdminController
 
         if (($segments[0] ?? '') === 'paginas') {
             return $this->pages($method, array_slice($segments, 1), $post);
+        }
+        if (($segments[0] ?? '') === 'diensten') {
+            return $this->services($method, array_slice($segments, 1), $post);
         }
 
         return match ($route) {
@@ -212,6 +219,168 @@ final class AdminController
         $this->log($userId, 'page_saved', $pageKey . ':' . $lang);
         Session::set('flash_page', $changed > 0 ? 'De wijzigingen zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
         return $this->redirect(303, self::BASE . 'paginas/' . $pageKey . '/' . $lang . '/');
+    }
+
+    // ------------------------------------------------------------------ diensten (mijlpaal 2c)
+
+    /**
+     * Dienstenbeheer. Alleen voor ingelogde beheerders. Onbekende adressen of id's geven een 404.
+     *
+     * @param list<string> $segments wat er na /beheer/diensten/ komt: [], [nieuw], [id] of [id, actie]
+     * @param array<string, mixed> $post
+     */
+    private function services(string $method, array $segments, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+
+        $admin = new ServiceAdmin($this->pdo, array_values(array_map('strval', (array)Config::get('languages', ['nl', 'en']))));
+        $userId = (int)$user['id'];
+        $count = count($segments);
+
+        if ($count === 0) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'diensten/', 'Naar de diensten');
+            }
+            return $this->page('services', [
+                'title' => 'Diensten',
+                'rows' => $admin->overview(),
+                'languages' => $admin->languages(),
+                'flash' => (string)Session::pull('flash_service', ''),
+                'ready' => $admin->ready(),
+            ]);
+        }
+
+        if ($count === 1 && $segments[0] === 'nieuw') {
+            if (!$admin->ready()) {
+                return $this->notice(409, 'Pagina nog niet in de database', 'De pagina Diensten staat nog niet in de database. Draai in de Terminal: php scripts/seed-content.php', self::BASE . 'diensten/', 'Terug naar de diensten');
+            }
+            return $method === 'POST'
+                ? $this->serviceSave($admin, null, $post, $userId)
+                : $this->serviceForm($admin, null, [], [], '', 200);
+        }
+
+        if ($count > 2 || preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) !== 1 || !$admin->isService((int)$segments[0])) {
+            return $this->servicesNotFound();
+        }
+        $id = (int)$segments[0];
+
+        if ($count === 2) {
+            if ($segments[1] !== 'actie') {
+                return $this->servicesNotFound();
+            }
+            if ($method !== 'POST') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'diensten/', 'Naar de diensten');
+            }
+            return $this->serviceAction($admin, $id, $post, $userId);
+        }
+
+        return $method === 'POST'
+            ? $this->serviceSave($admin, $id, $post, $userId)
+            : $this->serviceForm($admin, $id, [], [], '', 200);
+    }
+
+    /**
+     * @param array<string, string> $old ingevoerde waarden (bij een fout), anders leeg
+     * @param array<string, string> $errors
+     */
+    private function serviceForm(ServiceAdmin $admin, ?int $id, array $old, array $errors, string $formError, int $status): array
+    {
+        $service = $id !== null ? $admin->find($id) : null;
+        if ($id !== null && $service === null) {
+            return $this->servicesNotFound();
+        }
+
+        $names = ['nl' => 'Nederlands', 'en' => 'Engels'];
+        return $this->page('service-edit', [
+            'title' => $service === null ? 'Nieuwe dienst' : 'Dienst bewerken',
+            'service' => $service,
+            'languages' => $admin->languages(),
+            'names' => $names,
+            'old' => $old,
+            'errors' => $errors,
+            'formError' => $formError,
+            'flash' => $status === 200 ? (string)Session::pull('flash_service', '') : '',
+        ], $status);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function serviceSave(ServiceAdmin $admin, ?int $id, array $post, int $userId): array
+    {
+        $result = $admin->validate($post);
+
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->serviceForm($admin, $id, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+        }
+        if ($result['errors'] !== []) {
+            $message = 'Er is niets opgeslagen. Controleer de gemarkeerde velden (' . count($result['errors']) . ').';
+            return $this->serviceForm($admin, $id, $result['old'], $result['errors'], $message, 422);
+        }
+
+        try {
+            if ($id === null) {
+                $id = $admin->create($result['values']);
+                $this->log($userId, 'service_created', (string)$id);
+                Session::set('flash_service', 'De dienst is toegevoegd.');
+            } else {
+                $changed = $admin->update($id, $result['values']);
+                $this->log($userId, 'service_saved', (string)$id);
+                Session::set('flash_service', $changed > 0 ? 'De wijzigingen zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+            }
+        } catch (Throwable $e) {
+            error_log('Dienstenbeheer: ' . $e->getMessage());
+            return $this->serviceForm($admin, $id, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+        }
+
+        return $this->redirect(303, self::BASE . 'diensten/' . $id . '/');
+    }
+
+    /** @param array<string, mixed> $post */
+    private function serviceAction(ServiceAdmin $admin, int $id, array $post, int $userId): array
+    {
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', self::BASE . 'diensten/', 'Terug naar de diensten');
+        }
+
+        $action = self::str($post, 'action');
+        try {
+            $done = match ($action) {
+                'archive' => $admin->archive($id),
+                'restore' => $admin->restore($id),
+                'up' => $admin->move($id, 'up'),
+                'down' => $admin->move($id, 'down'),
+                default => null,
+            };
+        } catch (Throwable $e) {
+            error_log('Dienstenbeheer: ' . $e->getMessage());
+            Session::set('flash_service', 'De actie is mislukt. Er is niets gewijzigd.');
+            return $this->redirect(303, self::BASE . 'diensten/');
+        }
+
+        if ($done === null) {
+            return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', self::BASE . 'diensten/', 'Terug naar de diensten');
+        }
+
+        $messages = [
+            'archive' => 'De dienst is gearchiveerd. Er is niets verwijderd.',
+            'restore' => 'De dienst is teruggezet.',
+            'up' => 'De dienst staat nu een plek hoger.',
+            'down' => 'De dienst staat nu een plek lager.',
+        ];
+        if ($done) {
+            $this->log($userId, 'service_' . $action, (string)$id);
+            Session::set('flash_service', $messages[$action]);
+        } else {
+            Session::set('flash_service', 'Er is niets gewijzigd.');
+        }
+        return $this->redirect(303, self::BASE . 'diensten/');
+    }
+
+    private function servicesNotFound(): array
+    {
+        return $this->notice(404, 'Dienst niet gevonden', 'Deze dienst bestaat niet.', self::BASE . 'diensten/', 'Naar de diensten');
     }
 
     private function pagesNotFound(): array

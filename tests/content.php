@@ -293,7 +293,10 @@ try {
     $pdo->exec("UPDATE page_items SET is_visible = 1");
     $pdo->exec("DELETE FROM page_item_translations WHERE lang = 'en' AND item_id = (SELECT id FROM page_items WHERE item_key = 'corporate')");
     Content::reset();
-    check('Is een dienst voor een taal niet compleet, dan geldt de standaardlijst (geen halve lijst)', array_column(PlaceholderContent::services('en'), 'title') === $configTitles('en') && count(PlaceholderContent::services('en')) === 6);
+    // Gewijzigd in mijlpaal 2c: de database is de enige bron zodra er diensten in staan. Een dienst zonder vertaling
+    // in een taal wordt in die taal overgeslagen; de lijst valt niet meer terug op de standaardlijst (die zou
+    // gearchiveerde of verwijderde diensten terugbrengen).
+    check('Is een dienst voor een taal niet compleet, dan ontbreekt alleen die dienst in die taal (geen terugval op de standaardlijst)', count(PlaceholderContent::services('en')) === 5 && !in_array('corporate', array_column(PlaceholderContent::services('en'), 'key'), true) && count(PlaceholderContent::services('nl')) === 6);
     $empty = $fresh();
     check('Zonder diensten in de database: de standaardlijst uit de configuratie', array_column(PlaceholderContent::services('nl'), 'title') === $configTitles('nl'));
 

@@ -25,7 +25,8 @@ als vangnet, en voor interface-teksten (menu, formulierfouten, knoppen van het f
 | `pages` (uitgebreid) | `page_type`, `is_system` (Home en Contact), `sort_order` |
 | `page_translations` (uitgebreid) | `title` (paginatitel en menulabel), `seo_title`, `seo_description`, `slug`, `is_published` |
 | `page_content` | bewerkbare velden per pagina en taal: `field_key`, `field_type`, `field_value`, `origin` (`seed` of `edited`), `media_id` |
-| `page_items` en `page_item_translations` | herhaalde onderdelen; nu de zes diensten (titel, anker en tekst per taal, volgorde, zichtbaarheid) |
+| `page_items` en `page_item_translations` | de diensten (titel, anker en tekst per taal, volgorde, publicatie, homepage, archief); sinds 2c beheerd onder `/beheer/diensten/`, zie `docs/CMS.md` |
+| `page_item_slug_aliases` | oude ankers van een dienst (migratie 004) |
 
 `media_id` is nog leeg en heeft bewust geen verwijzing: de mediabibliotheek volgt later. Er is geen afbeeldingsfunctionaliteit gebouwd.
 

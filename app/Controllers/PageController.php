@@ -145,7 +145,7 @@ final class PageController
         $orientations = array_map(static fn(array $photo): string => (string)$photo['orientation'], $selection);
 
         return [
-            'services' => array_slice($this->services($lang), 0, 4),
+            'services' => array_values(array_filter($this->services($lang), static fn(array $service): bool => $service['featured'])),
             'selection' => $selection,
             'selectionLayout' => Bento::layout($orientations),
         ];
@@ -163,10 +163,10 @@ final class PageController
     }
 
     /**
-     * Alle zes diensten, voor de dienstenpagina. De homepage gebruikt de eerste vier,
+     * Alle publiek zichtbare diensten, voor de dienstenpagina. De homepage gebruikt de uitgelichte diensten,
      * zodat titels en teksten overal gelijk zijn.
      *
-     * @return list<array{key: string, slug: string, title: string, text: string, slot: string, url: string}>
+     * @return list<array{key: string, slug: string, title: string, text: string, slot: string, url: string, featured: bool, aliases: list<string>}>
      */
     private function services(string $lang): array
     {
@@ -174,7 +174,14 @@ final class PageController
         $services = [];
         foreach (PlaceholderContent::services($lang) as $service) {
             $text = (string)($service['text'] ?? '');
-            $service['text'] = $text !== '' ? $text : Lang::get('services.items.' . $service['key'] . '.text', $lang);
+            if ($text === '') {
+                $fallbackKey = 'services.items.' . $service['key'] . '.text';
+                $fallback = Lang::get($fallbackKey, $lang);
+                $text = $fallback === $fallbackKey ? '' : $fallback;
+            }
+            $service['text'] = $text;
+            $service['featured'] = (bool)($service['featured'] ?? false);
+            $service['aliases'] = (array)($service['aliases'] ?? []);
             $service['slot'] = 'service-' . $service['key'];
             $service['url'] = $servicesUrl . '#' . $service['slug'];
             $services[] = $service;

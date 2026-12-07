@@ -154,8 +154,8 @@ final class ContentSeeder
             );
             if ($found === false) {
                 $this->execute(
-                    'INSERT INTO page_items (page_id, item_group, item_key, sort_order) VALUES (?, ?, ?, ?)',
-                    [$pageId, 'services', $key, ($position + 1) * 10]
+                    'INSERT INTO page_items (page_id, item_group, item_key, sort_order, is_featured) VALUES (?, ?, ?, ?, ?)',
+                    [$pageId, 'services', $key, ($position + 1) * 10, !empty($service['featured']) ? 1 : 0]
                 );
                 $itemId = (int)$this->pdo->lastInsertId();
                 $created['items']++;
