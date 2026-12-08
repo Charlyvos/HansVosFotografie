@@ -292,8 +292,8 @@ try {
     $beforeItems = md5((string)json_encode($old->query('SELECT id, page_id, item_group, item_key, sort_order, is_visible, created_at FROM page_items ORDER BY id')->fetchAll(PDO::FETCH_ASSOC)));
 
     $migrator = new Migrator($old, 'sqlite', base_path('database/migrations'));
-    check('Migratie 004 is het enige dat nog moet draaien op een bestaande database', array_keys($migrator->pending()) === ['004_services_management']);
-    check('Migratie 004 wordt uitgevoerd', $migrator->migrate() === ['004_services_management']);
+    check('Migratie 004 en 005 moeten nog draaien op een bestaande database van voor 2c', array_keys($migrator->pending()) === ['004_services_management', '005_media_library']);
+    check('Migratie 004 en 005 worden uitgevoerd', $migrator->migrate() === ['004_services_management', '005_media_library']);
     check('Tweede keer uitvoeren doet niets (herhaalbaar)', $migrator->migrate() === [] && $migrator->pending() === [] && scalar($old, "SELECT COUNT(*) FROM schema_migrations WHERE version = '004_services_management'") === 1);
     check('Bestaande diensten, id\'s, volgorde en zichtbaarheid zijn onveranderd', md5((string)json_encode($old->query('SELECT id, page_id, item_group, item_key, sort_order, is_visible, created_at FROM page_items ORDER BY id')->fetchAll(PDO::FETCH_ASSOC))) === $beforeItems);
     check('Bestaande vertalingen en ankers zijn onveranderd (ook de oorsprong)', md5((string)json_encode($old->query('SELECT item_id, lang, slug, title, body, origin FROM page_item_translations ORDER BY item_id, lang')->fetchAll(PDO::FETCH_ASSOC))) === $beforeTranslations);

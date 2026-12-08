@@ -16,6 +16,13 @@ use Throwable;
  *
  * Elke vereiste wordt vooraf gecontroleerd en een ontbrekende vereiste geeft een duidelijke melding.
  * Een foto die niet verwerkt kan worden, laat geen halve bestanden of databaserijen achter.
+ *
+ * Veiligheid van bestanden (mijlpaal 3a, zie App\Core\MediaStorage): een bestaand bestand in de mediamap wordt nooit
+ * overschreven. Bestaat een bestandsnaam al zonder bijbehorende databaserij, dan mislukt die foto met een melding.
+ * Bij een fout worden alleen bestanden verwijderd die tijdens diezelfde foto-import zijn aangemaakt.
+ *
+ * Metadata voor nieuwe foto's: SHA-256, bestandsnaam, afmetingen en grootte van het origineel. Bestaande foto's worden
+ * niet aangevuld of gewijzigd. De identiteit van een foto (file_key: naam plus MD5) is ongewijzigd.
  */
 final class PhotoImporter
 {
@@ -23,12 +30,15 @@ final class PhotoImporter
     public const QUALITY = 82;
     private const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
+    private MediaStorage $storage;
+
     /** @param list<string> $languages */
     public function __construct(
         private PDO $pdo,
         private string $mediaDir,
         private array $languages = ['nl', 'en'],
     ) {
+        $this->storage = new MediaStorage($mediaDir);
     }
 
     /** Map waar de site de geimporteerde bestanden verwacht (zie Portfolio::MEDIA_URL). */
@@ -148,10 +158,10 @@ final class PhotoImporter
             });
 
             $step('Uitvoermap is beschrijfbaar (' . $this->mediaDir . ')', function (): void {
-                $this->prepareMediaDir();
+                $this->storage->prepare();
             });
 
-            $step('Databasetabellen zijn aanwezig', function (): void {
+            $step('Databasetabellen en -kolommen zijn aanwezig', function (): void {
                 $this->assertTables();
             });
 
@@ -189,7 +199,7 @@ final class PhotoImporter
                 throw new RuntimeException("De foto-import kan niet starten:\n - " . implode("\n - ", $missing));
             }
             $this->assertTables();
-            $this->prepareMediaDir();
+            $this->storage->prepare();
         }
 
         $ids = $dryRun ? [] : $this->ensureCategories();
@@ -233,16 +243,7 @@ final class PhotoImporter
         return $result;
     }
 
-    private function prepareMediaDir(): void
-    {
-        if (!is_dir($this->mediaDir) && !@mkdir($this->mediaDir, 0755, true) && !is_dir($this->mediaDir)) {
-            throw new RuntimeException("Mediamap kan niet worden aangemaakt: {$this->mediaDir}");
-        }
-        if (!is_writable($this->mediaDir)) {
-            throw new RuntimeException("Mediamap is niet beschrijfbaar: {$this->mediaDir}");
-        }
-    }
-
+    /** Controleert of de tabellen en de kolommen van migratie 005 aanwezig zijn. */
     private function assertTables(): void
     {
         foreach (['photos', 'photo_translations', 'categories', 'category_translations', 'photo_category'] as $table) {
@@ -251,6 +252,11 @@ final class PhotoImporter
             } catch (Throwable) {
                 throw new RuntimeException("Databasetabel '{$table}' ontbreekt. Draai eerst: bash scripts/dev.sh migrate");
             }
+        }
+        try {
+            $this->pdo->query('SELECT sha256, original_filename, original_width, original_height, original_bytes, archived_at FROM photos LIMIT 1');
+        } catch (Throwable) {
+            throw new RuntimeException('De kolommen van de mediabibliotheek ontbreken in de tabel photos (migratie 005). Draai eerst: bash scripts/dev.sh migrate');
         }
     }
 
@@ -315,6 +321,7 @@ final class PhotoImporter
             throw new RuntimeException('Bestand is niet leesbaar.');
         }
         // De identiteit van een foto is haar inhoud: dezelfde foto in twee mappen is een foto.
+        // Dit blijft ongewijzigd (naam plus MD5): bestaande file_key-waarden en URL's hangen eraan.
         $fileKey = self::slug($base) . '-' . substr($hash, 0, 12);
 
         if ($dryRun) {
@@ -328,14 +335,31 @@ final class PhotoImporter
         $photoId = $select->fetchColumn();
 
         if ($photoId === false) {
-            [$variants, $width, $height, $year] = $this->process($file, $fileKey);
+            $sha256 = hash_file('sha256', $file);
+            $bytes = filesize($file);
+            if ($sha256 === false || $bytes === false) {
+                throw new RuntimeException('Bestand is niet leesbaar.');
+            }
+            $original = basename($file);
+            $original = mb_check_encoding($original, 'UTF-8') ? mb_substr($original, 0, 255) : null;
+
+            // Alleen een melding: dezelfde inhoud onder een andere naam blijft een aparte foto (identiteit ongewijzigd).
+            $twin = $this->pdo->prepare('SELECT file_key FROM photos WHERE sha256 = ? LIMIT 1');
+            $twin->execute([$sha256]);
+            $twinKey = $twin->fetchColumn();
+            if ($twinKey !== false) {
+                $log("  let op: dezelfde inhoud (SHA-256) als bestaande foto {$twinKey}; wordt als aparte foto opgeslagen");
+            }
+
+            [$variants, $width, $height, $year, $sourceWidth, $sourceHeight] = $this->process($file, $fileKey);
 
             try {
                 $this->pdo->beginTransaction();
                 $insert = $this->pdo->prepare(
-                    'INSERT INTO photos (file_key, width, height, variants, photo_year) VALUES (?, ?, ?, ?, ?)'
+                    'INSERT INTO photos (file_key, width, height, variants, photo_year, sha256, original_filename, original_width, original_height, original_bytes) '
+                    . 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
                 );
-                $insert->execute([$fileKey, $width, $height, json_encode($variants), $year]);
+                $insert->execute([$fileKey, $width, $height, json_encode($variants), $year, $sha256, $original, $sourceWidth, $sourceHeight, $bytes]);
                 $photoId = (int)$this->pdo->lastInsertId();
 
                 $title = self::titleFromFilename($base);
@@ -352,11 +376,14 @@ final class PhotoImporter
                 if ($this->pdo->inTransaction()) {
                     $this->pdo->rollBack();
                 }
-                // Geen losse bestanden achterlaten als de database de foto niet accepteert.
+                // Alleen bestanden verwijderen die in deze import zijn aangemaakt (MediaStorage::discard weigert de rest).
                 foreach ($variants as $variant) {
-                    @unlink(rtrim($this->mediaDir, '/') . '/' . $variant['f']);
+                    $this->storage->discard($variant['f']);
                 }
                 throw $e;
+            }
+            foreach ($variants as $variant) {
+                $this->storage->keep($variant['f']);
             }
             $result['imported']++;
             $log('  geimporteerd ' . basename($file) . ' -> ' . $fileKey . ' (' . $width . 'x' . $height . ')');
@@ -378,9 +405,10 @@ final class PhotoImporter
     }
 
     /**
-     * Leest een foto, corrigeert de oriëntatie en schrijft de WebP-formaten.
+     * Leest een foto, corrigeert de oriëntatie en schrijft de WebP-formaten (zonder iets te overschrijven).
      *
-     * @return array{0: list<array{w: int, f: string}>, 1: int, 2: int, 3: int|null}
+     * @return array{0: list<array{w: int, f: string}>, 1: int, 2: int, 3: int|null, 4: int, 5: int}
+     *         formaten, breedte, hoogte, opnamejaar, originele breedte en hoogte (zoals in het bestand opgeslagen)
      */
     private function process(string $file, string $fileKey): array
     {
@@ -451,28 +479,58 @@ final class PhotoImporter
         $targets = array_values(array_unique($targets));
         sort($targets);
 
+        // Eerst controleren, dan pas schrijven: een bestaande bestandsnaam stopt de foto voordat er iets is aangemaakt.
+        foreach ($targets as $target) {
+            $name = $fileKey . '-' . $target . '.webp';
+            if ($this->storage->exists($name)) {
+                throw new RuntimeException(
+                    "Bestand bestaat al en wordt niet overschreven: {$name} (er is geen databaserij voor deze foto; controleer de mediamap)"
+                );
+            }
+        }
+
         $variants = [];
+        $temp = null;
         try {
             foreach ($targets as $target) {
                 $name = $fileKey . '-' . $target . '.webp';
-                $this->writeVariant($image, $width, $height, $target, rtrim($this->mediaDir, '/') . '/' . $name, $hasAlpha);
+                $temp = $this->storage->newTempPath();
+                $this->writeVariant($image, $width, $height, $target, $temp, $hasAlpha);
+                $this->storage->store($temp, $name);
+                $temp = null;
                 $variants[] = ['w' => $target, 'f' => $name];
             }
         } catch (Throwable $e) {
+            if ($temp !== null) {
+                $this->storage->discardTemp($temp);
+            }
+            // Alleen wat in deze foto-import is aangemaakt wordt weer verwijderd.
             foreach ($variants as $variant) {
-                @unlink(rtrim($this->mediaDir, '/') . '/' . $variant['f']);
+                $this->storage->discard($variant['f']);
             }
             throw $e;
         }
         unset($image);
 
         $largest = max($targets);
-        return [$variants, $largest, (int)round($height * $largest / $width), $year];
+        return [$variants, $largest, (int)round($height * $largest / $width), $year, (int)$sourceWidth, (int)$sourceHeight];
     }
 
-    /** Verkleint (of kopieert) naar $targetWidth en schrijft een WebP-bestand. Controleert of het bestand er echt staat. */
+    /**
+     * Verkleint (of kopieert) naar $targetWidth en schrijft een WebP-bestand. Controleert of het bestand er echt staat.
+     * Schrijft nooit over een bestaand bestand heen.
+     */
     private function writeVariant(GdImage $image, int $width, int $height, int $targetWidth, string $path, bool $alpha): void
     {
+        if (
+            (file_exists($path) || is_link($path))
+            && !$this->storage->isTempPath($path)
+        ) {
+            throw new RuntimeException(
+                'Bestaand bestand wordt niet overschreven: ' . basename($path)
+            );
+        }
+
         if ($targetWidth === $width) {
             $output = $image;
         } else {
@@ -491,6 +549,7 @@ final class PhotoImporter
             }
         }
 
+        // Het tijdelijke pad is door MediaStorage gereserveerd; bij een schrijffout ruimen we het op.
         $written = @imagewebp($output, $path, self::QUALITY);
         if (!$written || !is_file($path) || filesize($path) === 0) {
             @unlink($path);

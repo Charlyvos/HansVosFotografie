@@ -7,11 +7,14 @@ Met `scripts/import-photos.php` zet je je echte foto's erin, tot het CMS er is.
 
 - Leest je originelen. Die worden nooit gewijzigd of verplaatst.
 - Maakt per foto geoptimaliseerde WebP-bestanden in drie formaten (640, 1280 en 2000 px breed, nooit groter dan het origineel) in `public/media/photos/`.
+- **Overschrijft nooit een bestaand bestand** en verwijdert bij een fout alleen bestanden die tijdens diezelfde foto-import zijn aangemaakt (zie `docs/MEDIA.md`).
 - Corrigeert de EXIF-oriëntatie. Alle metadata, dus ook GPS-gegevens, blijft achter: de nieuwe bestanden bevatten die niet.
 - Legt de foto vast in de database, met titel (uit de bestandsnaam, cameranamen als `DSC_1234` krijgen geen titel), jaartal (uit de opnamedatum, als die er is) en afmetingen.
+- Slaat voor **nieuwe** foto's ook op: SHA-256, oorspronkelijke bestandsnaam, originele afmetingen en bestandsgrootte. Bestaande foto's worden niet aangevuld.
 - Maakt de vier categorieen aan als ze nog niet bestaan.
 - Een foto die in meerdere categoriemappen staat (zelfde bestand) wordt een keer verwerkt en aan meerdere categorieen gekoppeld.
-- Opnieuw draaien is veilig: foto's die er al zijn worden overgeslagen.
+- Opnieuw draaien is veilig: foto's die er al zijn worden overgeslagen. Dezelfde inhoud onder een andere bestandsnaam wordt een aparte foto, met een melding.
+- Vereist migratie 005: `bash scripts/dev.sh migrate` (de import stopt met een melding als die ontbreekt).
 
 ## Eerst controleren of de omgeving klopt
 
@@ -20,7 +23,7 @@ cd ~/Desktop/HansVosFotografie
 bash scripts/dev.sh import --check
 ```
 
-Dit draait de hele keten met een kleine testafbeelding: maken, als JPEG lezen, verkleinen, als WebP schrijven, terug lezen, uitvoermap en databasetabellen.
+Dit draait de hele keten met een kleine testafbeelding: maken, als JPEG lezen, verkleinen, als WebP schrijven, terug lezen, uitvoermap en databasetabellen en -kolommen.
 Bij elke stap staat `ok` of `MISLUKT` met de reden. Ontbreekt er iets (GD, WebP-ondersteuning, schrijfrechten, een migratie), dan staat dat er duidelijk bij.
 Dezelfde controle draait ook bij `bash scripts/dev.sh test`.
 
@@ -63,12 +66,13 @@ rm -r public/media/photos
 bash scripts/dev.sh start
 ```
 
-Let op: dit wist ook andere inhoud in die database.
+Let op: dit wist ook andere inhoud in die database. Verwijder je alleen de database en laat je `public/media/photos` staan, dan weigert de import
+de bestaande bestanden te overschrijven en meldt "Bestand bestaat al en wordt niet overschreven". Dat is bedoeld: verwijder de map dan bewust zelf.
 
 ## Foutmeldingen
 
-- Een foto die niet verwerkt kan worden (beschadigd, geen JPEG/PNG/WebP, te groot voor het geheugen) geeft een melding met de bestandsnaam en de reden. De rest wordt gewoon verwerkt. Aan het eind staat een lijst van mislukte foto's, en de opdracht eindigt met een foutcode.
-- Een mislukte foto laat niets achter: geen halve WebP-bestanden en geen rij in de database.
+- Een foto die niet verwerkt kan worden (beschadigd, geen JPEG/PNG/WebP, te groot voor het geheugen, bestandsnaam bestaat al) geeft een melding met de bestandsnaam en de reden. De rest wordt gewoon verwerkt. Aan het eind staat een lijst van mislukte foto's, en de opdracht eindigt met een foutcode.
+- Een mislukte foto laat niets achter: geen halve WebP-bestanden en geen rij in de database. Bestanden die al bestonden blijven altijd staan.
 - Ontbreken de vereisten, dan start de import niet en staat er wat er mist.
 
 ## Goed om te weten

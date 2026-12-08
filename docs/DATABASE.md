@@ -26,6 +26,7 @@ Regels voor nieuwe migraties, zodat ze op beide werken:
 - Geen `--`-commentaar midden in een regel met SQL. Commentaarregels moeten met `--` beginnen.
 - Eén statement eindigt met `;` aan het eind van de regel.
 - Kolommen `updated_at` worden door de applicatie bijgewerkt, niet door de database.
+- Foreign keys aan een bestaande tabel toevoegen kan in SQLite alleen met een tabelherbouw: vermijd dat bij tabellen met gegevens.
 
 ## Overstappen naar MySQL (later)
 
@@ -40,13 +41,13 @@ Regels voor nieuwe migraties, zodat ze op beide werken:
 
 | Tabel | Inhoud |
 |---|---|
-| `photos` | Foto's: bestandssleutel, afmetingen, formaten (JSON), jaartal, kleur of zwart-wit, uitgelicht, print beschikbaar |
+| `photos` | Foto's: bestandssleutel, afmetingen, formaten (JSON), jaartal, kleur of zwart-wit, uitgelicht, print beschikbaar. Sinds migratie 005 ook `sha256`, `original_filename`, `original_width`, `original_height`, `original_bytes` en `archived_at` (leeg voor bestaande foto's, zie `docs/MEDIA.md`) |
 | `photo_translations` | Titel, omschrijving, locatie, alt-tekst per taal |
 | `categories`, `category_translations` | Categorieën met titel, slug en SEO-velden per taal |
 | `projects`, `project_translations` | Projecten en series, met titel, slug, locatie en SEO-velden per taal |
 | `photo_category`, `photo_project` | Veel-op-veel koppelingen met volgorde |
 | `pages`, `page_translations` | Paginateksten en SEO per taal |
-| `page_content`, `page_items`, `page_item_translations`, `page_item_slug_aliases` | Paginavelden en diensten (migratie 003 en 004, zie `docs/CONTENT.md` en `docs/CMS.md`). Diensten: `is_visible` gepubliceerd, `is_featured` homepage, `archived_at` gearchiveerd |
+| `page_content`, `page_items`, `page_item_translations`, `page_item_slug_aliases` | Paginavelden en diensten (migratie 003 en 004, zie `docs/CONTENT.md` en `docs/CMS.md`). Diensten: `is_visible` gepubliceerd, `is_featured` homepage, `archived_at` gearchiveerd. `media_id` in `page_content` en `page_items` is nog ongebruikt en heeft bewust geen foreign key (zie `docs/MEDIA.md`) |
 | `settings` | Instellingen (sleutel en waarde) |
 | `redirects` | Redirects van oude URL's |
 | `users` | Beheerders (wachtwoord als hash) |
