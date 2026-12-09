@@ -21,9 +21,8 @@ Alleen nieuwe, lege kolommen en gewone indexen op `photos`. Er wordt niets verwi
   van de MD5) is ongewijzigd.
 - **Geen unieke index op `sha256`.** Er is een gewone index (`idx_photos_sha256`). Een unieke index komt pas als de gevolgen voor
   bestaande gegevens zijn gecontroleerd (zie "Later").
-- **Actief of gearchiveerd:** `archived_at`, in dezelfde lijn als bij de diensten. **Let op:** de publieke site en het portfolio
-  filteren hier nog niet op, omdat er nog niets is dat een foto archiveert. Dat filter hoort bij de mijlpaal die het archiveren bouwt.
-  Zonder dat filter blijft een foto met `archived_at` dus zichtbaar.
+- **Actief of gearchiveerd:** `archived_at` (leeg = actief), in dezelfde lijn als bij de diensten. Sinds mijlpaal 3b filteren de publieke
+  fotoqueries hierop (`archived_at IS NULL`, zie hieronder) en kan een foto in het beheer worden gearchiveerd en teruggezet.
 
 ## Wat de importer nu vastlegt (alleen nieuwe foto's)
 
@@ -56,7 +55,6 @@ migratie of met controle in de applicatie te regelen, met de dan geldende gegeve
 
 - Controleren of er dubbele `sha256`-waarden bestaan, nadat bestaande foto's zijn aangevuld, en dan pas een unieke index overwegen.
 - Bestaande foto's aanvullen met `sha256` en afmetingen kan alleen vanuit de originelen op de computer van Hans; dat is een aparte, bewuste stap.
-- Filter op `archived_at` in `Portfolio` zodra er een archiveeractie is.
 
 ## Controle op bestaande gegevens (lokaal)
 
@@ -66,3 +64,32 @@ Voor en na installatie moeten de aantallen gelijk zijn (verwacht: 108 foto's, 32
 sqlite3 storage/database/hansvos.sqlite "SELECT COUNT(*) FROM photos;"
 ls public/media/photos/*.webp | wc -l
 ```
+
+## Mediabeheer (mijlpaal 3b)
+
+Beheer onder `/beheer/media/`, alleen voor ingelogde beheerders. Geen upload, geen metadata-bewerking, geen verwijdering en geen migratie:
+alleen bestaande foto's bekijken en `archived_at` zetten of leegmaken.
+
+| Route | Doet |
+|---|---|
+| `GET /beheer/media/` | overzicht: raster met thumbnails, zoeken op bestandsnaam (`zoek`), categorie (`categorie`), status (`status`: actief, gearchiveerd, alle), paginering (`pagina`, 24 per pagina) |
+| `GET /beheer/media/{id}/` | detail: afbeelding, metadata, bestanden op schijf, categorieën, homepage-gebruik, archiveerknop |
+| `POST /beheer/media/{id}/actie/` | `action=archive` of `restore`, met CSRF-token; daarna 303 naar het detail |
+
+- Code: `App\Admin\MediaAdmin`, routes in `AdminController::media()`, views `admin/media.php` en `admin/media-detail.php`.
+- **Archiveren wijzigt alleen `archived_at`.** Ook `updated_at` blijft gelijk, zodat terugzetten de oorspronkelijke gegevens exact terugbrengt. Categorieën,
+  `is_featured`, `featured_sort` en alle bestanden blijven ongewijzigd. Dubbel archiveren of terugzetten doet niets ("Er is niets gewijzigd").
+- Logboek: `photo_archive` en `photo_restore`, met uitsluitend het foto-id.
+- **Publieke site:** `Portfolio::dbPhotos()` (portfolio, terugvalselectie) en de uitgelichte-fotoquery in `Portfolio::selection()` filteren op
+  `p.archived_at IS NULL`. Er zijn geen andere publieke fotoqueries. Dit maakt de publieke site afhankelijk van migratie 005: zonder die kolom
+  tonen `Portfolio` (dat fouten stil afvangt) placeholders. Draai `bash scripts/dev.sh migrate` vóór het live zetten.
+- **Homepage-gebruik** in het detail komt uit `Portfolio::selection()` zelf (niet nagebouwd). Onderscheid: expliciet uitgelicht, automatische terugval
+  (eerste actieve foto per categorie, als er minder dan vier uitgelichte zijn), uitgelicht maar buiten de selectie, niet op de homepage, gearchiveerd.
+  Voor een gearchiveerde foto wordt niet beweerd of ze eerder in de terugval stond: dat wordt nergens bewaard.
+- Getoond wordt alleen aantoonbaar gebruik. `photo_project`, `projects.cover_photo_id`, `page_translations.og_photo_id` en de `media_id`-kolommen worden
+  door de applicatie niet gebruikt en komen daarom niet in het overzicht. Een latere mijlpaal die ze gaat gebruiken moet zelf op `archived_at` filteren.
+- Thumbnails zijn de kleinste bestaande variant van minstens 480 px (dus 640 px); er worden geen bestanden gemaakt. Een foto zonder geldige varianten
+  krijgt een lege plek. Ontbrekende metadata (NULL bij foto's van voor migratie 005) staat als "Niet vastgelegd".
+- SQL: vaste tekst met gebonden parameters (ook `LIMIT`/`OFFSET` als integer), `LIKE ... ESCAPE '!'`, geen `GROUP BY`; getest op SQLite, niet op MySQL.
+- Een gearchiveerde foto blijft via haar bestandsadres bereikbaar: archiveren verwijdert of verplaatst niets.
+- Test: `php tests/media-admin.php`.

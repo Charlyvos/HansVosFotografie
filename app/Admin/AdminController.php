@@ -23,6 +23,9 @@ use Throwable;
  *   /beheer/diensten/nieuw/            nieuwe dienst: GET formulier, POST toevoegen
  *   /beheer/diensten/{id}/             dienst bewerken: GET formulier, POST opslaan
  *   /beheer/diensten/{id}/actie/       POST: archive, restore, up of down (met CSRF-token)
+ *   /beheer/media/                     mediaoverzicht met zoeken, filteren en paginering (alleen ingelogd, alleen GET)
+ *   /beheer/media/{id}/                detail van een foto (alleen GET)
+ *   /beheer/media/{id}/actie/          POST: archive of restore (met CSRF-token)
  *   /beheer/inloggen/    inlogformulier
  *   /beheer/uitloggen/   uitloggen (alleen POST, met CSRF-token)
  *   /beheer/installatie/ eerste beheerder aanmaken (alleen zolang er geen beheerder is en een installatiecode is ingesteld)
@@ -84,6 +87,9 @@ final class AdminController
         }
         if (($segments[0] ?? '') === 'diensten') {
             return $this->services($method, array_slice($segments, 1), $post);
+        }
+        if (($segments[0] ?? '') === 'media') {
+            return $this->media($method, array_slice($segments, 1), $get, $post);
         }
 
         return match ($route) {
@@ -376,6 +382,111 @@ final class AdminController
             Session::set('flash_service', 'Er is niets gewijzigd.');
         }
         return $this->redirect(303, self::BASE . 'diensten/');
+    }
+
+    // ------------------------------------------------------------------ media (mijlpaal 3b)
+
+    /**
+     * Mediabeheer. Alleen voor ingelogde beheerders. Onbekende of ongeldige id's geven een 404.
+     *
+     * @param list<string> $segments wat er na /beheer/media/ komt: [], [id] of [id, actie]
+     * @param array<string, mixed> $get
+     * @param array<string, mixed> $post
+     */
+    private function media(string $method, array $segments, array $get, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+
+        $admin = new MediaAdmin($this->pdo, array_values(array_map('strval', (array)Config::get('languages', ['nl', 'en']))));
+        $count = count($segments);
+
+        if ($count === 0) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/', 'Naar de media');
+            }
+            $list = $admin->listing($get);
+            return $this->page('media', [
+                'title' => 'Media',
+                'rows' => $list['rows'],
+                'total' => $list['total'],
+                'page' => $list['page'],
+                'pages' => $list['pages'],
+                'filters' => $list['filters'],
+                'categories' => $list['categories'],
+                'flash' => (string)Session::pull('flash_media', ''),
+            ]);
+        }
+
+        if ($count > 2 || preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) !== 1 || !$admin->isPhoto((int)$segments[0])) {
+            return $this->mediaNotFound();
+        }
+        $id = (int)$segments[0];
+
+        if ($count === 2) {
+            if ($segments[1] !== 'actie') {
+                return $this->mediaNotFound();
+            }
+            if ($method !== 'POST') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/' . $id . '/', 'Naar de foto');
+            }
+            return $this->mediaAction($admin, $id, $post, (int)$user['id']);
+        }
+
+        if ($method !== 'GET') {
+            return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/' . $id . '/', 'Naar de foto');
+        }
+        $photo = $admin->find($id);
+        if ($photo === null) {
+            return $this->mediaNotFound();
+        }
+        return $this->page('media-detail', [
+            'title' => 'Foto: ' . $photo['name'],
+            'photo' => $photo,
+            'usage' => $admin->usage($photo),
+            'flash' => (string)Session::pull('flash_media', ''),
+        ]);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function mediaAction(MediaAdmin $admin, int $id, array $post, int $userId): array
+    {
+        $back = self::BASE . 'media/' . $id . '/';
+
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $back, 'Terug naar de foto');
+        }
+
+        $action = self::str($post, 'action');
+        if ($action !== 'archive' && $action !== 'restore') {
+            return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $back, 'Terug naar de foto');
+        }
+
+        try {
+            $done = $action === 'archive' ? $admin->archive($id) : $admin->restore($id);
+        } catch (Throwable $e) {
+            error_log('Mediabeheer: ' . $e->getMessage());
+            Session::set('flash_media', 'De actie is mislukt. Er is niets gewijzigd.');
+            return $this->redirect(303, $back);
+        }
+
+        if ($done) {
+            // Alleen het foto-id, nooit bestandsnamen of andere inhoud.
+            $this->log($userId, 'photo_' . $action, (string)$id);
+            Session::set('flash_media', $action === 'archive'
+                ? 'De foto is gearchiveerd. Er is niets verwijderd.'
+                : 'De foto is teruggezet.');
+        } else {
+            Session::set('flash_media', 'Er is niets gewijzigd.');
+        }
+        return $this->redirect(303, $back);
+    }
+
+    private function mediaNotFound(): array
+    {
+        return $this->notice(404, 'Foto niet gevonden', 'Deze foto bestaat niet.', self::BASE . 'media/', 'Naar de media');
     }
 
     private function servicesNotFound(): array

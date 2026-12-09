@@ -1,6 +1,6 @@
 # CMS: beheeromgeving
 
-Stand: mijlpaal 2c (dienstenbeheer). Beheer staat onder `/beheer/` en is alleen in het Nederlands.
+Stand: mijlpaal 3b (mediabeheer). Beheer staat onder `/beheer/` en is alleen in het Nederlands.
 
 ## Wat er nu werkt
 
@@ -9,9 +9,14 @@ Stand: mijlpaal 2c (dienstenbeheer). Beheer staat onder `/beheer/` en is alleen 
 - Het aanmaken van de eerste beheerder, op twee manieren (hieronder).
 - Een eenvoudige welkomstpagina als dashboard met een link naar het paginabeheer.
 - **Centraal paginabeheer** onder `/beheer/paginas/` (mijlpaal 2b, zie hieronder).
-- De mediabibliotheek, het portfolio (foto's en categorieën), de navigatie en de website-instellingen volgen in latere mijlpalen.
+- **Mediabeheer** onder `/beheer/media/` (mijlpaal 3b, zie hieronder).
+- Foto's uploaden, het portfolio (foto's en categorieën), de navigatie en de website-instellingen volgen in latere mijlpalen.
 
 De publieke website is niet veranderd. Ze gebruikt nog steeds geen sessies.
+
+## Mediabeheer (mijlpaal 3b)
+
+Foto's bekijken, zoeken, filteren, archiveren en terugzetten onder `/beheer/media/`. Zie `docs/MEDIA.md` voor de details (alleen `archived_at` wijzigt, publieke site filtert gearchiveerde foto's weg).
 
 ## Paginabeheer (mijlpaal 2b)
 
@@ -184,7 +189,7 @@ cd ~/Desktop/HansVosFotografie
 bash scripts/dev.sh test
 ```
 
-Dit draait `tests/smoke.php` (publieke site), `tests/cms.php` (CMS-fundament), `tests/content.php` (paginainhoud, mijlpaal 2a) `tests/pages.php` (paginabeheer, mijlpaal 2b) en `tests/services.php` (dienstenbeheer, mijlpaal 2c). De tests gebruiken een tijdelijke database en een sessie in het geheugen. De vergelijking met de nulmeting van de publieke site doe je apart: `php tests/baseline.php --check`.
+Dit draait `tests/smoke.php` (publieke site), `tests/cms.php` (CMS-fundament), `tests/content.php` (paginainhoud, mijlpaal 2a) `tests/pages.php` (paginabeheer, mijlpaal 2b) en `tests/services.php` (dienstenbeheer, mijlpaal 2c), `tests/media.php` (mediaopslag, 3a) en `tests/media-admin.php` (mediabeheer, 3b). De tests gebruiken een tijdelijke database en een sessie in het geheugen. De vergelijking met de nulmeting van de publieke site doe je apart: `php tests/baseline.php --check`.
 
 **Wat de geautomatiseerde tests niet dekken:** de echte PHP-sessiecookie in een browser. Controleer dat handmatig:
 

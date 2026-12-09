@@ -104,7 +104,7 @@ final class Portfolio
             $pdo ??= Database::connection();
             $statement = $pdo->prepare(
                 self::PHOTO_SELECT . 'FROM photos p' . self::PHOTO_JOINS
-                . ' WHERE p.is_featured = 1 ORDER BY p.featured_sort, p.id LIMIT ' . (int)$limit
+                . ' WHERE p.is_featured = 1 AND p.archived_at IS NULL ORDER BY p.featured_sort, p.id LIMIT ' . (int)$limit
             );
             $statement->execute(['lang' => $lang, 'fallback' => 'nl']);
             foreach ($statement->fetchAll() as $row) {
@@ -216,7 +216,7 @@ final class Portfolio
         try {
             $pdo ??= Database::connection();
             $sql = self::PHOTO_SELECT . 'FROM photo_category pc JOIN photos p ON p.id = pc.photo_id'
-                . self::PHOTO_JOINS . ' WHERE pc.category_id = :cat ORDER BY pc.sort_order, p.id';
+                . self::PHOTO_JOINS . ' WHERE pc.category_id = :cat AND p.archived_at IS NULL ORDER BY pc.sort_order, p.id';
             if ($limit !== null) {
                 $sql .= ' LIMIT ' . (int)$limit;
             }

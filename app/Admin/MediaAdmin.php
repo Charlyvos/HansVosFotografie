@@ -1,0 +1,464 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Admin;
+
+use App\Core\MediaStorage;
+use App\Core\PhotoImporter;
+use App\Models\Portfolio;
+use PDO;
+use PDOStatement;
+
+/**
+ * Mediabeheer (mijlpaal 3b): overzicht, zoeken, filteren, detail, archiveren en terugzetten van de bestaande foto's.
+ *
+ * - De tabel photos blijft de enige bron. Er is geen upload, geen metadata-bewerking en geen verwijdering.
+ * - Alleen lezen en alleen archived_at wijzigen. Archiveren en terugzetten raken geen bestanden, categorieen,
+ *   is_featured, featured_sort of updated_at aan: terugzetten brengt dus precies de oorspronkelijke gegevens terug.
+ * - Actief betekent overal archived_at IS NULL, ook op de publieke site (App\Models\Portfolio).
+ * - Alle SQL is vaste tekst met gebonden parameters (ook LIMIT en OFFSET, als integer). De enige dynamische tekst
+ *   is een lijst met vraagtekens voor een IN (...) met een vast aantal id's. Standaard-SQL, dus SQLite en MySQL:
+ *   geen GROUP BY (ONLY_FULL_GROUP_BY) en LIKE met ESCAPE '!' (een backslash werkt niet op beide).
+ * - Ontbrekende metadata (NULL bij foto's van voor migratie 005) wordt als 'niet vastgelegd' getoond, nooit als fout.
+ * - Gebruik: alleen wat aantoonbaar in de applicatie wordt gebruikt (categorieen, uitlichting, homepage-terugval).
+ */
+final class MediaAdmin
+{
+    public const BASE = '/beheer/media/';
+    public const PER_PAGE = 24;
+    public const SEARCH_MAX = 100;
+    /** Aantal foto's in de homepage-selectie. Gelijk aan Portfolio::selection($lang, 4) in PageController::homeData. */
+    public const HOMEPAGE_LIMIT = 4;
+
+    private const STATUSES = ['actief', 'gearchiveerd', 'alle'];
+
+    /**
+     * Gedeelde voorwaarde voor telling en lijst. Parameters in deze volgorde:
+     * toon actief (1/0), toon gearchiveerd (1/0), categorie, categorie, zoektekst, patroon, patroon.
+     */
+    private const WHERE = ' WHERE ((p.archived_at IS NULL AND ? = 1) OR (p.archived_at IS NOT NULL AND ? = 1))'
+        . ' AND (? = 0 OR EXISTS (SELECT 1 FROM photo_category pc WHERE pc.photo_id = p.id AND pc.category_id = ?))'
+        . " AND (? = '' OR LOWER(p.file_key) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.original_filename, '')) LIKE ? ESCAPE '!')";
+
+    private string $mediaDir;
+
+    /** @var array<int, true>|null */
+    private ?array $homepage = null;
+
+    /** @param list<string> $languages */
+    public function __construct(private PDO $pdo, private array $languages = ['nl', 'en'], ?string $mediaDir = null)
+    {
+        $this->mediaDir = rtrim($mediaDir ?? PhotoImporter::defaultMediaDir(), '/');
+    }
+
+    // ------------------------------------------------------------------ invoer
+
+    /**
+     * Maakt van de query-string veilige filterwaarden. Onbekende of ongeldige waarden vallen terug op de standaard.
+     *
+     * @param array<string, mixed> $get
+     * @return array{q: string, status: string, category: int, page: int}
+     */
+    public static function filters(array $get): array
+    {
+        $status = $get['status'] ?? '';
+        $status = is_string($status) && in_array($status, self::STATUSES, true) ? $status : 'actief';
+
+        $category = $get['categorie'] ?? '';
+        $category = is_string($category) && preg_match('/^[1-9][0-9]{0,9}$/', $category) === 1 ? (int)$category : 0;
+
+        $page = $get['pagina'] ?? '';
+        $page = is_string($page) && preg_match('/^[1-9][0-9]{0,5}$/', $page) === 1 ? (int)$page : 1;
+
+        return ['q' => self::searchText($get['zoek'] ?? ''), 'status' => $status, 'category' => $category, 'page' => $page];
+    }
+
+    private static function searchText(mixed $raw): string
+    {
+        if (!is_string($raw) || !mb_check_encoding($raw, 'UTF-8')) {
+            return '';
+        }
+        $value = (string)preg_replace('/[\x00-\x1F\x7F]+/', ' ', $raw);
+        $value = trim((string)preg_replace('/\s+/u', ' ', $value));
+        return trim(mb_substr($value, 0, self::SEARCH_MAX));
+    }
+
+    /** Adres van het overzicht met deze filters (zonder de standaardwaarden). Gebruik e() bij het tonen. */
+    public static function url(array $filters, ?int $page = null): string
+    {
+        $query = [];
+        if ($filters['q'] !== '') {
+            $query['zoek'] = $filters['q'];
+        }
+        if ($filters['category'] > 0) {
+            $query['categorie'] = (string)$filters['category'];
+        }
+        if ($filters['status'] !== 'actief') {
+            $query['status'] = $filters['status'];
+        }
+        $page ??= $filters['page'];
+        if ($page > 1) {
+            $query['pagina'] = (string)$page;
+        }
+        return self::BASE . ($query === [] ? '' : '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986));
+    }
+
+    // ------------------------------------------------------------------ lezen
+
+    /**
+     * Een pagina van het overzicht.
+     *
+     * @param array<string, mixed> $get
+     * @return array{rows: list<array<string, mixed>>, total: int, page: int, pages: int, filters: array{q: string, status: string, category: int, page: int}, categories: array<int, array{id: int, title: string, visible: bool}>}
+     */
+    public function listing(array $get): array
+    {
+        $filters = self::filters($get);
+        $categories = $this->categories();
+        if ($filters['category'] !== 0 && !isset($categories[$filters['category']])) {
+            $filters['category'] = 0;
+        }
+        $params = self::whereParams($filters);
+
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM photos p' . self::WHERE);
+        self::bind($statement, $params);
+        $statement->execute();
+        $total = (int)$statement->fetchColumn();
+
+        $pages = max(1, (int)ceil($total / self::PER_PAGE));
+        $page = min($filters['page'], $pages);
+        $filters['page'] = $page;
+
+        $statement = $this->pdo->prepare(
+            'SELECT p.id, p.file_key, p.width, p.height, p.variants, p.is_featured, p.featured_sort, '
+            . 'p.original_filename, p.original_width, p.original_height, p.original_bytes, p.archived_at '
+            . 'FROM photos p' . self::WHERE . ' ORDER BY p.id DESC LIMIT ? OFFSET ?'
+        );
+        self::bind($statement, array_merge($params, [self::PER_PAGE, ($page - 1) * self::PER_PAGE]));
+        $statement->execute();
+
+        $rows = [];
+        $ids = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rows[] = self::item($row);
+            $ids[] = (int)$row['id'];
+        }
+        $byPhoto = $this->categoriesFor($ids);
+        foreach ($rows as $i => $row) {
+            $rows[$i]['categories'] = $byPhoto[$row['id']] ?? [];
+        }
+
+        return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'filters' => $filters, 'categories' => $categories];
+    }
+
+    /** Bestaat deze foto? */
+    public function isPhoto(int $id): bool
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM photos WHERE id = ?');
+        $statement->execute([$id]);
+        return (int)$statement->fetchColumn() > 0;
+    }
+
+    /**
+     * Een foto met alle beschikbare metadata, of null als hij niet bestaat.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function find(int $id): ?array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT id, file_key, width, height, variants, photo_year, is_featured, featured_sort, sha256, '
+            . 'original_filename, original_width, original_height, original_bytes, archived_at, created_at '
+            . 'FROM photos WHERE id = ?'
+        );
+        $statement->execute([$id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return null;
+        }
+
+        $photo = self::item($row);
+        $year = $row['photo_year'] ?? null;
+        $sha = is_string($row['sha256'] ?? null) ? trim($row['sha256']) : '';
+        $photo['year'] = $year !== null && (int)$year > 0 ? (int)$year : null;
+        $photo['sha256'] = $sha !== '' ? $sha : null;
+        $photo['createdAt'] = (string)($row['created_at'] ?? '');
+        $photo['archivedAt'] = $photo['archived'] ? (string)$row['archived_at'] : null;
+        $photo['image'] = self::variant($row['variants'] ?? null, 1280);
+
+        $photo['files'] = [];
+        foreach (self::variantList($row['variants'] ?? null) as $variant) {
+            $path = $this->mediaDir . '/' . $variant['f'];
+            $exists = is_file($path);
+            $size = $exists ? filesize($path) : false;
+            $photo['files'][] = [
+                'w' => $variant['w'],
+                'file' => $variant['f'],
+                'exists' => $exists,
+                'bytes' => $size === false ? null : (int)$size,
+            ];
+        }
+
+        $photo['texts'] = [];
+        foreach ($this->languages as $lang) {
+            $photo['texts'][$lang] = ['title' => '', 'alt' => '', 'location' => ''];
+        }
+        $statement = $this->pdo->prepare('SELECT lang, title, alt_text, location FROM photo_translations WHERE photo_id = ?');
+        $statement->execute([$id]);
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $translation) {
+            $lang = (string)$translation['lang'];
+            if (isset($photo['texts'][$lang])) {
+                $photo['texts'][$lang] = [
+                    'title' => trim((string)($translation['title'] ?? '')),
+                    'alt' => trim((string)($translation['alt_text'] ?? '')),
+                    'location' => trim((string)($translation['location'] ?? '')),
+                ];
+            }
+        }
+
+        $photo['categories'] = $this->categoriesFor([$id])[$id] ?? [];
+        return $photo;
+    }
+
+    /**
+     * Gebruik van een foto, alleen voor wat de applicatie aantoonbaar gebruikt: categorieen (portfolio),
+     * expliciete uitlichting en de homepage-selectie (inclusief de automatische terugval).
+     * homepage is een van: explicit, fallback, featured_outside, none, archived.
+     *
+     * @param array<string, mixed> $photo resultaat van find()
+     * @return array{categories: list<array{id: int, title: string, visible: bool}>, featured: bool, featuredSort: int, homepage: string}
+     */
+    public function usage(array $photo): array
+    {
+        $homepage = 'none';
+        if ($photo['archived']) {
+            $homepage = 'archived';
+        } elseif (isset($this->homepageIds()[$photo['id']])) {
+            $homepage = $photo['featured'] ? 'explicit' : 'fallback';
+        } elseif ($photo['featured']) {
+            $homepage = 'featured_outside';
+        }
+
+        return [
+            'categories' => $photo['categories'],
+            'featured' => $photo['featured'],
+            'featuredSort' => $photo['featuredSort'],
+            'homepage' => $homepage,
+        ];
+    }
+
+    // ------------------------------------------------------------------ schrijven (alleen archived_at)
+
+    /** Archiveert een foto. @return bool false als hij al gearchiveerd was (of niet bestaat) */
+    public function archive(int $id): bool
+    {
+        $statement = $this->pdo->prepare('UPDATE photos SET archived_at = ? WHERE id = ? AND archived_at IS NULL');
+        $statement->execute([gmdate('Y-m-d H:i:s'), $id]);
+        $this->homepage = null;
+        return $statement->rowCount() > 0;
+    }
+
+    /** Zet een foto terug. @return bool false als hij niet gearchiveerd was (of niet bestaat) */
+    public function restore(int $id): bool
+    {
+        $statement = $this->pdo->prepare('UPDATE photos SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL');
+        $statement->execute([$id]);
+        $this->homepage = null;
+        return $statement->rowCount() > 0;
+    }
+
+    // ------------------------------------------------------------------ weergave
+
+    public static function bytes(?int $bytes): string
+    {
+        if ($bytes === null) {
+            return '–';
+        }
+        if ($bytes < 1024) {
+            return $bytes . ' B';
+        }
+        if ($bytes < 1048576) {
+            return number_format($bytes / 1024, 0, ',', '.') . ' kB';
+        }
+        return number_format($bytes / 1048576, 1, ',', '.') . ' MB';
+    }
+
+    public static function dimensions(?int $width, ?int $height): string
+    {
+        return $width !== null && $height !== null ? $width . ' × ' . $height . ' px' : '–';
+    }
+
+    /**
+     * Een afbeeldingsvariant uit de kolom variants: de kleinste met minstens $target pixels breed, anders de grootste.
+     * Gebruikt alleen bestaande varianten; er worden geen bestanden gemaakt. Null bij ontbrekende of ongeldige gegevens.
+     *
+     * @return array{w: int, f: string, src: string}|null
+     */
+    public static function variant(mixed $json, int $target): ?array
+    {
+        $list = self::variantList($json);
+        foreach ($list as $variant) {
+            if ($variant['w'] >= $target) {
+                return $variant;
+            }
+        }
+        return $list === [] ? null : $list[count($list) - 1];
+    }
+
+    /**
+     * Alle geldige varianten, van klein naar groot.
+     *
+     * @return list<array{w: int, f: string, src: string}>
+     */
+    public static function variantList(mixed $json): array
+    {
+        if (!is_string($json) || $json === '') {
+            return [];
+        }
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $list = [];
+        foreach ($decoded as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $file = $entry['f'] ?? null;
+            $width = $entry['w'] ?? null;
+            if (!is_string($file) || !MediaStorage::isValidName($file) || !is_numeric($width) || (int)$width <= 0) {
+                continue;
+            }
+            $list[] = ['w' => (int)$width, 'f' => $file, 'src' => Portfolio::MEDIA_URL . $file];
+        }
+        usort($list, static fn(array $a, array $b): int => $a['w'] <=> $b['w']);
+        return $list;
+    }
+
+    // ------------------------------------------------------------------ hulpfuncties
+
+    /**
+     * @param array{q: string, status: string, category: int, page: int} $filters
+     * @return list<int|string>
+     */
+    private static function whereParams(array $filters): array
+    {
+        $like = '%' . strtr(mb_strtolower($filters['q'], 'UTF-8'), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        return [
+            $filters['status'] !== 'gearchiveerd' ? 1 : 0,
+            $filters['status'] !== 'actief' ? 1 : 0,
+            $filters['category'],
+            $filters['category'],
+            $filters['q'],
+            $like,
+            $like,
+        ];
+    }
+
+    /** @param list<int|string> $params */
+    private static function bind(PDOStatement $statement, array $params): void
+    {
+        foreach (array_values($params) as $i => $value) {
+            $statement->bindValue($i + 1, $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function item(array $row): array
+    {
+        $original = is_string($row['original_filename'] ?? null) ? trim($row['original_filename']) : '';
+        $number = static fn(mixed $value): ?int => $value !== null && (int)$value > 0 ? (int)$value : null;
+
+        return [
+            'id' => (int)$row['id'],
+            'key' => (string)$row['file_key'],
+            'name' => $original !== '' ? $original : (string)$row['file_key'],
+            'originalName' => $original !== '' ? $original : null,
+            'width' => $number($row['width'] ?? null),
+            'height' => $number($row['height'] ?? null),
+            'originalWidth' => $number($row['original_width'] ?? null),
+            'originalHeight' => $number($row['original_height'] ?? null),
+            'originalBytes' => $number($row['original_bytes'] ?? null),
+            'featured' => (int)($row['is_featured'] ?? 0) === 1,
+            'featuredSort' => (int)($row['featured_sort'] ?? 0),
+            'archived' => ($row['archived_at'] ?? null) !== null,
+            'thumb' => self::variant($row['variants'] ?? null, 480),
+            'categories' => [],
+        ];
+    }
+
+    /**
+     * Alle categorieen (ook verborgen), met de Nederlandse titel, op volgorde.
+     *
+     * @return array<int, array{id: int, title: string, visible: bool}>
+     */
+    private function categories(): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT c.id, c.is_visible, ct.title FROM categories c '
+            . 'LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.lang = ? '
+            . 'ORDER BY c.sort_order, c.id'
+        );
+        $statement->execute(['nl']);
+        $out = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (int)$row['id'];
+            $title = trim((string)($row['title'] ?? ''));
+            $out[$id] = ['id' => $id, 'title' => $title !== '' ? $title : 'Categorie ' . $id, 'visible' => (int)$row['is_visible'] === 1];
+        }
+        return $out;
+    }
+
+    /**
+     * Categorieen van een aantal foto's in een keer (geen N+1).
+     *
+     * @param list<int> $ids
+     * @return array<int, list<array{id: int, title: string, visible: bool}>>
+     */
+    private function categoriesFor(array $ids): array
+    {
+        $ids = array_values(array_unique($ids));
+        if ($ids === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $statement = $this->pdo->prepare(
+            'SELECT pc.photo_id, pc.category_id FROM photo_category pc '
+            . 'JOIN categories c ON c.id = pc.category_id '
+            . 'WHERE pc.photo_id IN (' . $placeholders . ') ORDER BY c.sort_order, c.id'
+        );
+        $statement->execute($ids);
+
+        $categories = $this->categories();
+        $out = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $category = $categories[(int)$row['category_id']] ?? null;
+            if ($category !== null) {
+                $out[(int)$row['photo_id']][] = $category;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Id's van de foto's die nu in de homepage-selectie staan, bepaald met dezelfde code als de website
+     * (Portfolio::selection), zodat de uitlichting en de automatische terugval niet apart worden nagebouwd.
+     *
+     * @return array<int, true>
+     */
+    private function homepageIds(): array
+    {
+        if ($this->homepage === null) {
+            $this->homepage = [];
+            foreach (Portfolio::selection('nl', self::HOMEPAGE_LIMIT, $this->pdo) as $photo) {
+                if (is_int($photo['id'] ?? null)) {
+                    $this->homepage[$photo['id']] = true;
+                }
+            }
+        }
+        return $this->homepage;
+    }
+}
