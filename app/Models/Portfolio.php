@@ -255,7 +255,7 @@ final class Portfolio
     }
 
     /** @return array{src: string, srcset: string, width: int|null, height: int|null}|null */
-    private static function image(string $json, ?int $width, ?int $height): ?array
+    public static function image(string $json, ?int $width, ?int $height): ?array
     {
         $variants = json_decode($json, true);
         if (!is_array($variants)) {

@@ -152,3 +152,20 @@ select:focus { outline: none; border-color: var(--ink); }
 .hash { font-size: .75rem; }
 .plain-list { margin: 0 0 1rem; padding-left: 1.25rem; }
 @media (max-width: 48em) { .media-detail { grid-template-columns: 1fr; } }
+
+/* ---------- afbeeldingen van pagina's (mijlpaal 4) ---------- */
+
+.image-slots { margin: 1.25rem 0 1.5rem; padding: 1.25rem; border: 1px solid var(--line); }
+.image-slots__title { margin: 0 0 .5rem; font-size: .75rem; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; }
+.image-slots__list { display: grid; gap: 1.25rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.image-slot { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; gap: 1rem; align-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
+.image-slot:first-child { padding-top: 0; border-top: 0; }
+.image-slot__thumb { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: var(--paper); border: 1px solid var(--line); }
+.image-slot__thumb--default { opacity: .75; }
+.image-slot__thumb--none { display: flex; align-items: center; justify-content: center; padding: .5rem; font-size: .8125rem; text-align: center; color: var(--muted); }
+.image-slot__label { margin: 0 0 .25rem; font-size: 1rem; font-weight: 500; }
+.image-slot__status { margin: 0 0 .5rem; font-size: .9375rem; }
+.image-slot__status--warn { color: var(--error); }
+.image-slot__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; }
+.image-slot__actions .inline-form { margin: 0; }
+@media (max-width: 36em) { .image-slot { grid-template-columns: 1fr; } }

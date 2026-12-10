@@ -1,10 +1,12 @@
 <?php
 /**
  * Pagina-editor voor een pagina in een taal.
- * Variabelen: editor (zie PageAdmin::editor), old, errors, formError, flash, tabs, langName, publicUrl.
+ * Variabelen: editor (zie PageAdmin::editor), old, errors, formError, flash, tabs, langName, publicUrl,
+ * images (zie PageImageAdmin::forEditor; afbeeldingsposities van deze pagina in deze taal).
  * Bij een fout bevat old de ingevoerde waarden; anders leeg (dan geldt de waarde uit de database).
  */
 $key = $editor['key'];
+$images = $images ?? [];
 $lang = $editor['lang'];
 $action = '/beheer/paginas/' . $key . '/' . $lang . '/';
 
@@ -45,6 +47,49 @@ $describe = static fn (string $name): string => isset($errors[$name])
 <?php endif; ?>
 <?php if ($formError !== ''): ?>
     <p class="message message--error" role="alert"><?= e($formError) ?></p>
+<?php endif; ?>
+
+<?php if ($images !== []): ?>
+    <section class="image-slots" aria-labelledby="image-slots-title">
+        <h2 class="image-slots__title" id="image-slots-title">Afbeeldingen (<?= e(strtolower($langName)) ?>)</h2>
+        <p class="hint">Kies per afbeeldingsplek een foto uit de mediabibliotheek. Zonder keuze blijft de standaardafbeelding van de website staan. Elke taal heeft een eigen keuze. Een afbeelding kiezen of wissen gaat meteen en staat los van de tekst hieronder: sla eerst uw tekstwijzigingen op.</p>
+        <ul class="image-slots__list">
+<?php foreach ($images as $image): ?>
+<?php $pick = $action . 'afbeelding/' . $image['slot'] . '/'; ?>
+            <li class="image-slot">
+<?php if ($image['thumb'] !== null && $image['state'] === 'active'): ?>
+                <img class="image-slot__thumb" src="<?= e($image['thumb']) ?>" alt="" loading="lazy">
+<?php elseif ($image['default'] !== null): ?>
+                <img class="image-slot__thumb image-slot__thumb--default" src="<?= e($image['default']) ?>" alt="" loading="lazy">
+<?php else: ?>
+                <span class="image-slot__thumb image-slot__thumb--none">Geen afbeelding</span>
+<?php endif; ?>
+                <div class="image-slot__body">
+                    <h3 class="image-slot__label"><?= e($image['label']) ?></h3>
+<?php if ($image['state'] === 'active'): ?>
+                    <p class="image-slot__status">Gekozen foto: <strong><?= e($image['name']) ?></strong></p>
+<?php elseif ($image['state'] === 'archived'): ?>
+                    <p class="image-slot__status image-slot__status--warn">De gekoppelde foto <strong><?= e($image['name']) ?></strong> is gearchiveerd. De website toont nu de standaardafbeelding. Kies een andere foto of zet de foto terug in de media.</p>
+<?php elseif ($image['state'] === 'missing'): ?>
+                    <p class="image-slot__status image-slot__status--warn">De gekoppelde foto bestaat niet meer. De website toont nu de standaardafbeelding.</p>
+<?php else: ?>
+                    <p class="image-slot__status">Geen CMS-afbeelding gekoppeld.<?= $image['default'] !== null ? ' De standaardafbeelding wordt getoond (hierboven).' : ' Er is ook geen standaardafbeelding aanwezig; de website toont een placeholder.' ?></p>
+<?php endif; ?>
+                    <div class="image-slot__actions">
+                        <a class="btn btn--small" href="<?= e($pick) ?>"><?= $image['state'] === 'none' ? 'Foto kiezen' : 'Andere foto kiezen' ?><span class="sr-only">: <?= e($image['label']) ?></span></a>
+<?php if ($image['state'] !== 'none'): ?>
+                        <form method="post" action="<?= e($pick) ?>" class="inline-form">
+                            <?= \App\Core\Csrf::field() ?>
+                            <input type="hidden" name="action" value="clear">
+                            <button class="btn btn--small btn--ghost" type="submit">Koppeling wissen<span class="sr-only">: <?= e($image['label']) ?></span></button>
+                        </form>
+<?php endif; ?>
+                    </div>
+                </div>
+            </li>
+<?php endforeach; ?>
+        </ul>
+    </section>
 <?php endif; ?>
 
     <form method="post" action="<?= e($action) ?>" class="editor" novalidate>

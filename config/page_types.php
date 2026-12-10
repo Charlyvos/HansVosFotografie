@@ -12,10 +12,18 @@ declare(strict_types=1);
  * - 'nav.<pagina>' (paginatitel) en 'meta.<pagina>' (beschrijving) staan in page_translations, niet hier.
  * - 'locked' => true: systeempagina's (Home en Contact) die later niet offline of van adres kunnen veranderen.
  * - De 404-pagina is een systeempagina en staat hier bewust niet in.
+ * - 'images' => [slot => label]: afbeeldingsposities die in het CMS een foto uit de mediabibliotheek kunnen krijgen
+ *   (per taal). Het slot is dezelfde naam als in de templates (partial 'photo'). Zonder koppeling blijft de
+ *   standaardafbeelding (public/assets/img/slots/) staan. Alleen hier genoemde slots zijn beheerbaar.
  */
 return [
     'home' => [
         'type' => 'home', 'label' => 'Homepage', 'sort' => 10, 'locked' => true,
+        'images' => [
+            'hero' => 'Hero (achtergrond bovenaan)',
+            'portrait' => 'Foto bij Over Hans',
+            'contact-bg' => 'Achtergrond contactblok',
+        ],
         'sections' => [
             'hero' => ['label' => 'Hero', 'fields' => [
                 'home.hero.line1' => ['text', 'Titel, regel 1'],
@@ -55,6 +63,9 @@ return [
 
     'portfolio' => [
         'type' => 'portfolio', 'label' => 'Portfolio', 'sort' => 20, 'locked' => false,
+        'images' => [
+            'hero-portfolio' => 'Achtergrond paginakop',
+        ],
         'sections' => [
             'header' => ['label' => 'Paginakop', 'fields' => [
                 'portfolio.intro' => ['text', 'Introductie'],
@@ -67,6 +78,10 @@ return [
 
     'about' => [
         'type' => 'about', 'label' => 'Over Hans', 'sort' => 30, 'locked' => false,
+        'images' => [
+            'hero-about' => 'Achtergrond paginakop',
+            'about-photo' => 'Foto van Hans',
+        ],
         'sections' => [
             'header' => ['label' => 'Paginakop', 'fields' => [
                 'about.hero_sub' => ['text', 'Introductie'],
@@ -113,6 +128,9 @@ return [
 
     'services' => [
         'type' => 'services', 'label' => 'Diensten', 'sort' => 40, 'locked' => false,
+        'images' => [
+            'hero-services' => 'Achtergrond paginakop',
+        ],
         'sections' => [
             'header' => ['label' => 'Paginakop', 'fields' => [
                 'services.hero_sub' => ['text', 'Introductie'],
@@ -135,6 +153,11 @@ return [
 
     'prints' => [
         'type' => 'prints', 'label' => 'Fotoprints', 'sort' => 50, 'locked' => false,
+        'images' => [
+            'hero-prints' => 'Achtergrond paginakop',
+            'print-example-1' => 'Voorbeeld van een afdruk 1',
+            'print-example-2' => 'Voorbeeld van een afdruk 2',
+        ],
         'sections' => [
             'header' => ['label' => 'Paginakop', 'fields' => [
                 'prints.hero_sub' => ['text', 'Introductie'],
@@ -164,6 +187,11 @@ return [
 
     'workshops' => [
         'type' => 'workshops', 'label' => 'Workshops', 'sort' => 60, 'locked' => false,
+        'images' => [
+            'hero-workshops' => 'Achtergrond paginakop',
+            'workshop-camera' => 'Foto workshop camera',
+            'workshop-darkroom' => 'Foto workshop donkere kamer',
+        ],
         'sections' => [
             'header' => ['label' => 'Paginakop', 'fields' => [
                 'workshops.hero_sub' => ['text', 'Introductie'],
@@ -198,6 +226,9 @@ return [
 
     'contact' => [
         'type' => 'contact', 'label' => 'Contact', 'sort' => 70, 'locked' => true,
+        'images' => [
+            'hero-contact' => 'Achtergrond paginakop',
+        ],
         'sections' => [
             'header' => ['label' => 'Paginakop', 'fields' => [
                 'contact_page.hero_sub' => ['text', 'Introductie'],

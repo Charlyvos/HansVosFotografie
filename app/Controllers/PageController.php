@@ -7,6 +7,7 @@ use App\Core\Bento;
 use App\Core\Config;
 use App\Core\Content;
 use App\Core\Lang;
+use App\Core\PageImages;
 use App\Core\Router;
 use App\Core\Security;
 use App\Core\Slots;
@@ -79,7 +80,7 @@ final class PageController
 
         $description = Lang::get('meta.' . $routeKey);
         $data['description'] = $description === 'meta.' . $routeKey ? '' : $description;
-        $hero = Slots::find('hero');
+        $hero = PageImages::find('hero', $lang) ?? Slots::find('hero');
         $data['ogImage'] = $hero !== null ? $origin . strtok($hero['src'], '?') : '';
         $locales = ['nl' => 'nl_NL', 'en' => 'en_GB'];
         $data['ogLocale'] = $locales[$lang] ?? $lang;

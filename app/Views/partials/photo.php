@@ -2,7 +2,8 @@
 /**
  * Foto of placeholder. Variabelen:
  *   image  uit de database: src, srcset, width, height (optioneel)
- *   slot   naam van een testfoto (public/assets/img/slots/{slot}.jpg), zie app/Core/Slots.php
+ *   slot   naam van een afbeeldingsplek: een in het CMS gekozen foto (zie app/Core/PageImages.php), anders een testfoto
+ *          (public/assets/img/slots/{slot}.jpg, zie app/Core/Slots.php), anders een placeholder
  *   label  tekst op de placeholder
  *   alt    alternatieve tekst ('' = decoratief)
  *   class  extra CSS-klassen (formaat, bijvoorbeeld photo--tile)
@@ -18,7 +19,10 @@ $eager = $eager ?? false;
 $label = $label ?? '';
 $sizes = $sizes ?? '100vw';
 $ratio = isset($ratio) && preg_match('#^\d+ / \d+$#', (string)$ratio) === 1 ? (string)$ratio : '';
-$found = $image ?? \App\Core\Slots::find($slot);
+// Volgorde: foto uit de aanroep, dan een in het CMS gekozen afbeelding voor deze plek en taal, dan de testfoto/placeholder.
+$found = $image
+    ?? ($slot !== '' ? \App\Core\PageImages::find($slot, \App\Core\Lang::current()) : null)
+    ?? \App\Core\Slots::find($slot);
 $tone = abs(crc32($slot !== '' ? $slot : $label)) % 4;
 ?>
 <div class="photo <?= e($class) ?>"<?= $ratio !== '' ? ' style="aspect-ratio: ' . e($ratio) . '"' : '' ?>>

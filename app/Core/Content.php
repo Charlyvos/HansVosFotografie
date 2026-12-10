@@ -41,12 +41,15 @@ final class Content
     public static function reset(): void
     {
         self::$values = [];
+        PageImages::reset();
     }
 
     /**
      * De pagina's, secties en velden uit config/page_types.php.
      *
-     * @return array<string, array{type: string, label: string, sort: int, locked: bool, sections: array<string, mixed>, fields: array<string, array{type: string, label: string, section: string}>, items: array<string, mixed>}>
+     * 'images' bevat de beheerbare afbeeldingsposities van de pagina: plaatsnaam (slot) => label.
+     *
+     * @return array<string, array{type: string, label: string, sort: int, locked: bool, sections: array<string, mixed>, fields: array<string, array{type: string, label: string, section: string}>, items: array<string, mixed>, images: array<string, string>}>
      */
     public static function schema(): array
     {
@@ -74,6 +77,7 @@ final class Content
                     'sections' => (array)($page['sections'] ?? []),
                     'fields' => $fields,
                     'items' => (array)($page['items'] ?? []),
+                    'images' => array_map('strval', (array)($page['images'] ?? [])),
                 ];
             }
             self::$schema = $schema;

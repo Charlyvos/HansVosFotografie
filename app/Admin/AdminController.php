@@ -19,6 +19,7 @@ use Throwable;
  *   /beheer/             dashboard (alleen ingelogd; een eenvoudige welkomstpagina)
  *   /beheer/paginas/     paginaoverzicht (alleen ingelogd)
  *   /beheer/paginas/{pagina}/{taal}/   pagina-editor: GET toont het formulier, POST slaat op (alleen ingelogd, met CSRF-token)
+ *   /beheer/paginas/{pagina}/{taal}/afbeelding/{plek}/   afbeelding van een pagina kiezen: GET toont de mediabibliotheek, POST koppelt (set) of wist (clear)
  *   /beheer/diensten/                  dienstenoverzicht (alleen ingelogd)
  *   /beheer/diensten/nieuw/            nieuwe dienst: GET formulier, POST toevoegen
  *   /beheer/diensten/{id}/             dienst bewerken: GET formulier, POST opslaan
@@ -83,7 +84,7 @@ final class AdminController
         $segments = $route === '' ? [] : explode('/', $route);
 
         if (($segments[0] ?? '') === 'paginas') {
-            return $this->pages($method, array_slice($segments, 1), $post);
+            return $this->pages($method, array_slice($segments, 1), $get, $post);
         }
         if (($segments[0] ?? '') === 'diensten') {
             return $this->services($method, array_slice($segments, 1), $post);
@@ -117,10 +118,11 @@ final class AdminController
     /**
      * Paginabeheer: overzicht en editor. Alleen voor ingelogde beheerders; ongeldige pagina's of talen geven een 404.
      *
-     * @param list<string> $segments wat er na /beheer/paginas/ komt: [], [pagina] of [pagina, taal]
+     * @param list<string> $segments wat er na /beheer/paginas/ komt: [], [pagina], [pagina, taal] of [pagina, taal, 'afbeelding', plek]
+     * @param array<string, mixed> $get
      * @param array<string, mixed> $post
      */
-    private function pages(string $method, array $segments, array $post): array
+    private function pages(string $method, array $segments, array $get, array $post): array
     {
         $user = $this->auth->user();
         if ($user === null) {
@@ -138,6 +140,9 @@ final class AdminController
         }
 
         $pageKey = $segments[0];
+        if ($count === 4 && $segments[2] === 'afbeelding') {
+            return $this->pageImage($method, $admin, $pageKey, $segments[1], $segments[3], $get, $post, (int)$user['id']);
+        }
         if ($count > 2 || !$admin->isPage($pageKey)) {
             return $this->pagesNotFound();
         }
@@ -198,7 +203,83 @@ final class AdminController
             'tabs' => $tabs,
             'langName' => $names[$lang] ?? strtoupper($lang),
             'publicUrl' => $publicUrl,
+            'images' => (new PageImageAdmin($this->pdo, $admin->languages()))->forEditor($pageKey, $lang),
         ], $status);
+    }
+
+    /**
+     * Afbeelding van een pagina kiezen (mijlpaal 4): GET toont de actieve foto's uit de mediabibliotheek,
+     * POST koppelt de gekozen foto (action=set) of wist de koppeling (action=clear). Alleen ingelogd, met CSRF-token.
+     *
+     * @param array<string, mixed> $get
+     * @param array<string, mixed> $post
+     */
+    private function pageImage(string $method, PageAdmin $pages, string $pageKey, string $lang, string $slot, array $get, array $post, int $userId): array
+    {
+        $images = new PageImageAdmin($this->pdo, $pages->languages());
+        if (!$pages->isPage($pageKey) || !$pages->isLanguage($lang) || !$images->isSlot($pageKey, $slot)) {
+            return $this->pagesNotFound();
+        }
+        $editorUrl = self::BASE . 'paginas/' . $pageKey . '/' . $lang . '/';
+        $selfUrl = $editorUrl . 'afbeelding/' . $slot . '/';
+        if ($images->pageId($pageKey) === null) {
+            return $this->notice(409, 'Pagina nog niet in de database', 'Deze pagina staat nog niet in de database. Draai in de Terminal: php scripts/seed-content.php', self::BASE . 'paginas/', 'Terug naar de pagina\'s');
+        }
+
+        if ($method === 'POST') {
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $editorUrl, 'Terug naar de pagina');
+            }
+            $action = self::str($post, 'action');
+            try {
+                if ($action === 'set') {
+                    $raw = self::str($post, 'media_id');
+                    if (preg_match('/^[1-9][0-9]{0,9}$/', $raw) !== 1) {
+                        return $this->notice(422, 'Ongeldige foto', 'De gekozen foto is ongeldig. Er is niets gewijzigd.', $selfUrl, 'Terug naar de keuze');
+                    }
+                    $mediaId = (int)$raw;
+                    $changed = $images->set($pageKey, $lang, $slot, $mediaId);
+                    if ($changed) {
+                        $this->log($userId, 'page_image_set', $pageKey . ':' . $lang . ':' . $slot . ':' . $mediaId);
+                    }
+                    Session::set('flash_page', $changed ? 'De afbeelding is gekoppeld.' : 'Deze afbeelding was al gekoppeld.');
+                } elseif ($action === 'clear') {
+                    $changed = $images->clear($pageKey, $lang, $slot);
+                    if ($changed) {
+                        $this->log($userId, 'page_image_clear', $pageKey . ':' . $lang . ':' . $slot);
+                    }
+                    Session::set('flash_page', $changed ? 'De koppeling is gewist. De standaardafbeelding wordt weer getoond.' : 'Er was geen koppeling om te wissen.');
+                } else {
+                    return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $selfUrl, 'Terug naar de keuze');
+                }
+            } catch (DomainException $e) {
+                return $this->notice(422, 'Niet opgeslagen', $e->getMessage() . ' Er is niets gewijzigd.', $selfUrl, 'Terug naar de keuze');
+            } catch (Throwable $e) {
+                error_log('Paginabeheer afbeelding: ' . $e->getMessage());
+                return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', $selfUrl, 'Terug naar de keuze');
+            }
+            return $this->redirect(303, $editorUrl);
+        }
+
+        $media = new MediaAdmin($this->pdo, $pages->languages());
+        $list = $media->listing(['status' => 'actief'] + $get);
+        $names = ['nl' => 'Nederlands', 'en' => 'Engels'];
+        $editor = $pages->editor($pageKey, $lang);
+        return $this->page('page-image', [
+            'title' => 'Afbeelding kiezen',
+            'pageLabel' => $editor['label'] ?? $pageKey,
+            'langName' => $names[$lang] ?? strtoupper($lang),
+            'slot' => $slot,
+            'position' => $images->position($pageKey, $lang, $slot),
+            'editorUrl' => $editorUrl,
+            'selfUrl' => $selfUrl,
+            'rows' => $list['rows'],
+            'total' => $list['total'],
+            'page' => $list['page'],
+            'pages' => $list['pages'],
+            'filters' => $list['filters'],
+            'categories' => $list['categories'],
+        ]);
     }
 
     /** @param array<string, mixed> $post */
