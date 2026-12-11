@@ -93,3 +93,19 @@ alleen bestaande foto's bekijken en `archived_at` zetten of leegmaken.
 - SQL: vaste tekst met gebonden parameters (ook `LIMIT`/`OFFSET` als integer), `LIKE ... ESCAPE '!'`, geen `GROUP BY`; getest op SQLite, niet op MySQL.
 - Een gearchiveerde foto blijft via haar bestandsadres bereikbaar: archiveren verwijdert of verplaatst niets.
 - Test: `php tests/media-admin.php`.
+
+
+## Gebruiksgemak: live zoeken, 48 per pagina, categorie websitebeelden
+
+- **Live zoeken** (`public/assets/js/admin-media.js`): het zoekveld zoekt 300 ms na de laatste toets. Alleen het resultatengebied (`[data-media-results]`)
+  wordt vervangen; categorie en status blijven gelijk en er is nooit een paginanummer (dus pagina 1). Een gelijke zoekopdracht geeft geen verzoek en een
+  lopend verzoek wordt afgebroken. Zonder JavaScript werkt het GET-formulier met de knop Filteren. De zoeklogica in `MediaAdmin` is ongewijzigd.
+  De Content-Security-Policy krijgt alleen op dit overzicht `script-src 'self'; connect-src 'self'` erbij (`AdminController::headers()`).
+- **Foto's per pagina:** het overzicht toont standaard 48 (`MediaAdmin::OVERVIEW_PER_PAGE`); instelbaar met `'media' => ['per_page' => 60]` in
+  `config/config.local.php` (12 tot en met 100, anders 48). `listing()` zelf blijft 24 en wordt zo door de paginakiezer voor pagina-afbeeldingen gebruikt.
+  Het aantal queries is constant (4: aantal, categorieen, foto's, categorieen per foto), de thumbnails zijn de kleinste bestaande variant (640 px) met
+  `loading="lazy"` en `decoding="async"`; er worden geen originelen of grote varianten geladen.
+- **Categorie websitebeelden:** een verborgen categorie (`is_visible = 0`) die `PhotoImporter` aanmaakt als de importmap een map `websitebeelden` met bestanden
+  heeft (`PhotoImporter::HIDDEN_CATEGORIES`). Een bestaande categorie met slug `websitebeelden` of `website-images` wordt hergebruikt, nooit dubbel. De publieke site
+  toont alleen zichtbare categorieen, dus er komt geen tab, menu-item of oude URL bij. Controle vooraf, alleen lezen: `php scripts/check-website-images.php`.
+- Tests: `php tests/media-ux.php`; optioneel het scriptgedrag met `tests/js/admin-media.test.js`.

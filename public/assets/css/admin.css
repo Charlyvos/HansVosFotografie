@@ -169,3 +169,7 @@ select:focus { outline: none; border-color: var(--ink); }
 .image-slot__actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; }
 .image-slot__actions .inline-form { margin: 0; }
 @media (max-width: 36em) { .image-slot { grid-template-columns: 1fr; } }
+
+/* ---------- mediaoverzicht: live zoeken ---------- */
+
+[data-media-results][aria-busy="true"] { opacity: .55; transition: opacity .15s; }

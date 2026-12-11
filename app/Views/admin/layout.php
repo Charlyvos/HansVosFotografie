@@ -1,5 +1,5 @@
 <?php
-/** Beheerlayout. Variabelen: title, content, user (null of lijst met id, username, name). */
+/** Beheerlayout. Variabelen: title, content, scripts (optioneel: bestandsnamen in public/assets/js), user (null of lijst met id, username, name). */
 ?>
 <!DOCTYPE html>
 <html lang="nl">
@@ -9,6 +9,9 @@
     <meta name="robots" content="noindex, nofollow">
     <title><?= e($title) ?> | Beheer Hans Vos Fotografie</title>
     <link rel="stylesheet" href="<?= e(asset('css/admin.css')) ?>">
+<?php foreach (($scripts ?? []) as $script): ?>
+    <script src="<?= e(asset('js/' . $script)) ?>" defer></script>
+<?php endforeach; ?>
 </head>
 <body class="admin">
 <?php if (!empty($user)): ?>

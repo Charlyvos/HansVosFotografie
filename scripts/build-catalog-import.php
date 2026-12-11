@@ -17,6 +17,8 @@ $mapping = [
     'mensen' => 'mensen-aan-het-werk',
     'luchtfotografie' => 'luchtfotografie',
     'vrijwerk' => 'vrij-werk',
+    // Verborgen categorie in de mediabibliotheek (niet publiek), zie PhotoImporter::HIDDEN_CATEGORIES.
+    'websitebeelden' => 'websitebeelden',
 ];
 
 function stop(string $message): never

@@ -488,7 +488,7 @@ final class AdminController
             if ($method !== 'GET') {
                 return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/', 'Naar de media');
             }
-            $list = $admin->listing($get);
+            $list = $admin->listing($get, MediaAdmin::overviewPerPage());
             return $this->page('media', [
                 'title' => 'Media',
                 'rows' => $list['rows'],
@@ -497,6 +497,8 @@ final class AdminController
                 'pages' => $list['pages'],
                 'filters' => $list['filters'],
                 'categories' => $list['categories'],
+                'perPage' => $list['perPage'],
+                'scripts' => ['admin-media.js'],
                 'flash' => (string)Session::pull('flash_media', ''),
             ]);
         }
@@ -735,7 +737,28 @@ final class AdminController
     private function page(string $template, array $data, int $status = 200): array
     {
         $body = View::render('admin/' . $template, $data + ['user' => $this->auth->user()], 'admin/layout');
-        return ['status' => $status, 'headers' => self::HEADERS, 'body' => $body];
+        return ['status' => $status, 'headers' => $this->headers($data), 'body' => $body];
+    }
+
+    /**
+     * Standaard beveiligingsheaders. Alleen een pagina die een eigen script aanvraagt (data['scripts'], nu alleen het
+     * mediaoverzicht) krijgt in de Content-Security-Policy ook script-src en connect-src voor de eigen site; inline
+     * scripts blijven geblokkeerd en alle andere pagina's houden de strikte standaard.
+     *
+     * @param array<string, mixed> $data
+     * @return list<string>
+     */
+    private function headers(array $data): array
+    {
+        if (empty($data['scripts'])) {
+            return self::HEADERS;
+        }
+        return array_map(
+            static fn(string $line): string => str_starts_with($line, 'Content-Security-Policy:')
+                ? str_replace("default-src 'none';", "default-src 'none'; script-src 'self'; connect-src 'self';", $line)
+                : $line,
+            self::HEADERS
+        );
     }
 
     private function redirect(int $status, string $location): array

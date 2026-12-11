@@ -30,6 +30,19 @@ final class PhotoImporter
     public const QUALITY = 82;
     private const EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
+    /**
+     * Verborgen importcategorieen (categories.is_visible = 0): zij staan in de mediabibliotheek maar niet op de publieke
+     * site (geen tab, geen menu). Bewust niet in config/placeholder_content.php: daar staan de publieke categorieen.
+     * De categorie wordt alleen aangemaakt als er een map met die naam met bestanden in de bronmap staat, en nooit dubbel
+     * (bestaande categorie op slug in NL of EN wordt hergebruikt).
+     */
+    public const HIDDEN_CATEGORIES = [
+        'websitebeelden' => [
+            'nl' => ['title' => 'Websitebeelden', 'slug' => 'websitebeelden'],
+            'en' => ['title' => 'Website images', 'slug' => 'website-images'],
+        ],
+    ];
+
     private MediaStorage $storage;
 
     /** @param list<string> $languages */
@@ -205,6 +218,7 @@ final class PhotoImporter
         $ids = $dryRun ? [] : $this->ensureCategories();
         $result['categories'] = count($ids);
         $known = array_map(static fn(array $c): string => $c['key'], PlaceholderContent::categories('nl'));
+        $known = array_merge($known, array_keys(self::HIDDEN_CATEGORIES));
 
         // Submappen met scandir in plaats van glob(): glob() gaat fout bij speciale tekens in het pad
         // (zoals [ of {) en GLOB_ONLYDIR werkt niet op elk systeem.
@@ -224,6 +238,9 @@ final class PhotoImporter
 
             $files = $this->files($directory);
             $log("Categorie '{$key}': " . count($files) . ' bestand(en)');
+            if (!$dryRun && $files !== [] && isset(self::HIDDEN_CATEGORIES[$key])) {
+                $ids[$key] = $this->ensureHiddenCategory($key, $log);
+            }
 
             foreach ($files as $position => $file) {
                 if ($limit !== null && ($result['imported'] + $result['skipped']) >= $limit) {
@@ -258,6 +275,39 @@ final class PhotoImporter
         } catch (Throwable) {
             throw new RuntimeException('De kolommen van de mediabibliotheek ontbreken in de tabel photos (migratie 005). Draai eerst: bash scripts/dev.sh migrate');
         }
+    }
+
+    /**
+     * Zoekt een verborgen importcategorie op slug (NL of EN) en maakt hem alleen aan als hij ontbreekt, als onzichtbare
+     * categorie achteraan. Een bestaande categorie wordt niet gewijzigd.
+     *
+     * @param callable(string): void $log
+     */
+    private function ensureHiddenCategory(string $key, callable $log): int
+    {
+        $definition = self::HIDDEN_CATEGORIES[$key];
+        $select = $this->pdo->prepare(
+            "SELECT category_id FROM category_translations WHERE (lang = 'nl' AND slug = ?) OR (lang = 'en' AND slug = ?) ORDER BY category_id LIMIT 1"
+        );
+        $select->execute([$definition['nl']['slug'], $definition['en']['slug']]);
+        $id = $select->fetchColumn();
+        if ($id !== false) {
+            return (int)$id;
+        }
+
+        $next = $this->pdo->query('SELECT COALESCE(MAX(sort_order), 0) FROM categories');
+        $order = (int)($next === false ? 0 : $next->fetchColumn()) + 10;
+        $insert = $this->pdo->prepare('INSERT INTO categories (sort_order, is_visible) VALUES (?, 0)');
+        $insert->execute([$order]);
+        $id = (int)$this->pdo->lastInsertId();
+
+        $translation = $this->pdo->prepare('INSERT INTO category_translations (category_id, lang, title, slug) VALUES (?, ?, ?, ?)');
+        foreach ($this->languages as $lang) {
+            $text = $definition[$lang] ?? $definition['nl'];
+            $translation->execute([$id, $lang, $text['title'], $text['slug']]);
+        }
+        $log("  verborgen categorie '{$key}' aangemaakt (niet zichtbaar op de website)");
+        return $id;
     }
 
     /** @return array<string, int> categoriesleutel => id */

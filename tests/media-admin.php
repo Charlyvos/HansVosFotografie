@@ -118,6 +118,9 @@ Config::merge([
     'noindex' => true,
     'site_url' => 'https://example.test',
     'app' => ['secret' => 'media-admin-test-secret-0123456789'],
+    // De paginerings-controles hieronder gaan uit van 24 foto's per pagina (30 testfoto's, 2 pagina's). De standaard van
+    // het overzicht is sinds de uitbreiding 'gebruiksgemak' 48; die wordt getest in tests/media-ux.php.
+    'media' => ['per_page' => 24],
     'admin' => ['setup_code' => ''],
     'contact' => ['email' => '', 'phone' => '', 'address' => ''],
     'social' => ['youtube' => '', 'instagram' => '', 'linkedin' => ''],
@@ -329,7 +332,7 @@ try {
     check('Het overzicht toont de eerste 24 foto\'s, nieuwste eerst', $r['status'] === 200 && str_contains($body, '<h1>Media</h1>') && $cardIds($body) === range(30, 7));
     check('Beheerpagina: geen cache, noindex, geen inkaderen, en de balk verwijst naar Media', str_contains($headers, 'Cache-Control: no-store') && str_contains($headers, 'X-Robots-Tag: noindex, nofollow') && str_contains($headers, 'X-Frame-Options: DENY') && str_contains($body, 'href="/beheer/media/">Media</a>'));
     check('Dashboard verwijst naar Media', str_contains((string)$ctl->handle('GET', '/beheer/', [], [])['body'], 'href="/beheer/media/"'));
-    check('Thumbnails gebruiken de bestaande varianten (640 px), met lazy loading en zonder inline stijl of script', str_contains($body, 'src="/media/photos/' . $key(29) . '-640.webp"') && str_contains($body, 'loading="lazy"') && !str_contains($body, 'style="') && !str_contains($body, '<script'));
+    check('Thumbnails gebruiken de bestaande varianten (640 px), met lazy loading en zonder inline stijl of inline script (het overzicht laadt alleen het eigen bestand admin-media.js)', str_contains($body, 'src="/media/photos/' . $key(29) . '-640.webp"') && str_contains($body, 'loading="lazy"') && !str_contains($body, 'style="') && preg_match('/<script(?![^>]*\\bsrc=)/i', $body) !== 1);
     check('Per foto: bestandsnaam, afmetingen, grootte van het origineel, categorie en status', str_contains($body, 'IMG_0008.jpg') && str_contains($body, '1280 × 853 px') && str_contains($body, 'origineel 4,0 MB') && str_contains($body, 'Categorieën: ') && str_contains($body, '<span class="badge">Actief</span>'));
     check('Foto\'s zonder bestandsnaam tonen de bestandssleutel, foto\'s zonder metadata geen fout', str_contains($body, '>' . $key(29) . '<') && str_contains($body, '>' . $key(30) . '<'));
     check('Een foto zonder varianten krijgt een lege plek in plaats van een afbeelding', str_contains($body, 'media-card__thumb--none'));

@@ -25,7 +25,12 @@ use PDOStatement;
 final class MediaAdmin
 {
     public const BASE = '/beheer/media/';
+    /** Standaard aantal foto's per pagina van listing() (ook de paginakiezer voor pagina-afbeeldingen). */
     public const PER_PAGE = 24;
+    /** Standaard aantal foto's per pagina in het mediaoverzicht; instelbaar met media.per_page. */
+    public const OVERVIEW_PER_PAGE = 48;
+    public const PER_PAGE_MIN = 12;
+    public const PER_PAGE_MAX = 100;
     public const SEARCH_MAX = 100;
     /** Aantal foto's in de homepage-selectie. Gelijk aan Portfolio::selection($lang, 4) in PageController::homeData. */
     public const HOMEPAGE_LIMIT = 4;
@@ -52,6 +57,20 @@ final class MediaAdmin
     }
 
     // ------------------------------------------------------------------ invoer
+
+    /**
+     * Aantal foto's per pagina in het mediaoverzicht: media.per_page uit de configuratie, begrensd op 12 tot en met 100.
+     * Een ongeldige waarde geeft de standaard (48).
+     */
+    public static function overviewPerPage(): int
+    {
+        $value = \App\Core\Config::get('media.per_page', self::OVERVIEW_PER_PAGE);
+        if (!is_int($value) && !(is_string($value) && preg_match('/^[0-9]{1,4}$/', $value) === 1)) {
+            return self::OVERVIEW_PER_PAGE;
+        }
+        $value = (int)$value;
+        return $value < self::PER_PAGE_MIN || $value > self::PER_PAGE_MAX ? self::OVERVIEW_PER_PAGE : $value;
+    }
 
     /**
      * Maakt van de query-string veilige filterwaarden. Onbekende of ongeldige waarden vallen terug op de standaard.
@@ -111,8 +130,9 @@ final class MediaAdmin
      * @param array<string, mixed> $get
      * @return array{rows: list<array<string, mixed>>, total: int, page: int, pages: int, filters: array{q: string, status: string, category: int, page: int}, categories: array<int, array{id: int, title: string, visible: bool}>}
      */
-    public function listing(array $get): array
+    public function listing(array $get, ?int $perPage = null): array
     {
+        $perPage = $perPage === null ? self::PER_PAGE : max(1, min(self::PER_PAGE_MAX, $perPage));
         $filters = self::filters($get);
         $categories = $this->categories();
         if ($filters['category'] !== 0 && !isset($categories[$filters['category']])) {
@@ -125,7 +145,7 @@ final class MediaAdmin
         $statement->execute();
         $total = (int)$statement->fetchColumn();
 
-        $pages = max(1, (int)ceil($total / self::PER_PAGE));
+        $pages = max(1, (int)ceil($total / $perPage));
         $page = min($filters['page'], $pages);
         $filters['page'] = $page;
 
@@ -134,7 +154,7 @@ final class MediaAdmin
             . 'p.original_filename, p.original_width, p.original_height, p.original_bytes, p.archived_at '
             . 'FROM photos p' . self::WHERE . ' ORDER BY p.id DESC LIMIT ? OFFSET ?'
         );
-        self::bind($statement, array_merge($params, [self::PER_PAGE, ($page - 1) * self::PER_PAGE]));
+        self::bind($statement, array_merge($params, [$perPage, ($page - 1) * $perPage]));
         $statement->execute();
 
         $rows = [];
@@ -143,12 +163,12 @@ final class MediaAdmin
             $rows[] = self::item($row);
             $ids[] = (int)$row['id'];
         }
-        $byPhoto = $this->categoriesFor($ids);
+        $byPhoto = $this->categoriesFor($ids, $categories);
         foreach ($rows as $i => $row) {
             $rows[$i]['categories'] = $byPhoto[$row['id']] ?? [];
         }
 
-        return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'filters' => $filters, 'categories' => $categories];
+        return ['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'filters' => $filters, 'categories' => $categories, 'perPage' => $perPage];
     }
 
     /** Bestaat deze foto? */
@@ -416,9 +436,10 @@ final class MediaAdmin
      * Categorieen van een aantal foto's in een keer (geen N+1).
      *
      * @param list<int> $ids
+     * @param array<int, array{id: int, title: string, visible: bool}>|null $categories al geladen categorieen (bespaart een query)
      * @return array<int, list<array{id: int, title: string, visible: bool}>>
      */
-    private function categoriesFor(array $ids): array
+    private function categoriesFor(array $ids, ?array $categories = null): array
     {
         $ids = array_values(array_unique($ids));
         if ($ids === []) {
@@ -432,7 +453,7 @@ final class MediaAdmin
         );
         $statement->execute($ids);
 
-        $categories = $this->categories();
+        $categories ??= $this->categories();
         $out = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $category = $categories[(int)$row['category_id']] ?? null;
