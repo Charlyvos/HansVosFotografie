@@ -84,3 +84,12 @@ function todo(string $note = ''): string
     $label = $note !== '' ? $note : t('todo');
     return ' <span class="todo" title="' . e($label) . '">' . e(t('todo')) . '</span>';
 }
+
+/**
+ * Een tekstveld als element: rich text alleen voor expliciet als rich text aangemerkte velden (zie App\Core\Rich),
+ * anders gewone, geescapete tekst in <p class="...">. Rich text wordt bij weergave altijd opnieuw opgeschoond.
+ */
+function rich(string $key, string $class = ''): string
+{
+    return \App\Core\Rich::render($key, $class);
+}

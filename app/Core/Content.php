@@ -24,6 +24,9 @@ final class Content
     /** @var array<string, array<string, string>> */
     private static array $values = [];
 
+    /** @var array<string, array<string, true>> taal => sleutels waarvan de opgeslagen waarde expliciet rich text is */
+    private static array $rich = [];
+
     /** @var array<string, array<string, mixed>>|null */
     private static ?array $schema = null;
 
@@ -41,6 +44,7 @@ final class Content
     public static function reset(): void
     {
         self::$values = [];
+        self::$rich = [];
         PageImages::reset();
     }
 
@@ -118,6 +122,16 @@ final class Content
         return self::values($lang)[$key] ?? null;
     }
 
+    /**
+     * Is de opgeslagen waarde van deze sleutel expliciet als rich text opgeslagen (page_content.field_type = 'richtext')?
+     * Alleen een marker uit de database; of het veld rich text MAG zijn en de weergave regelt App\Core\Rich.
+     */
+    public static function isRich(string $key, string $lang): bool
+    {
+        self::values($lang);
+        return isset(self::$rich[$lang][$key]);
+    }
+
     /** Eigen SEO-titel van een pagina, of null voor de standaardtitel. */
     public static function seoTitle(string $pageKey, string $lang): ?string
     {
@@ -138,13 +152,14 @@ final class Content
         }
 
         $out = [];
+        $rich = [];
         if (preg_match('/^[a-z]{2}$/', $lang) === 1) {
             try {
                 $pdo = self::$pdo ?? Database::connection();
                 $index = self::fieldIndex();
 
                 $statement = $pdo->prepare(
-                    'SELECT p.page_key, c.field_key, c.field_value '
+                    'SELECT p.page_key, c.field_key, c.field_value, c.field_type '
                     . 'FROM page_content c JOIN pages p ON p.id = c.page_id WHERE c.lang = ?'
                 );
                 $statement->execute([$lang]);
@@ -154,6 +169,9 @@ final class Content
                     // Alleen velden van de juiste pagina, en nooit een lege waarde.
                     if (($index[$key] ?? null) === (string)$row['page_key'] && trim($value) !== '') {
                         $out[$key] = $value;
+                        if ((string)($row['field_type'] ?? '') === 'richtext') {
+                            $rich[$key] = true;
+                        }
                     }
                 }
 
@@ -181,8 +199,10 @@ final class Content
             } catch (Throwable) {
                 // Geen database of tabellen: dan de teksten uit lang/*.php.
                 $out = [];
+                $rich = [];
             }
         }
+        self::$rich[$lang] = $rich;
         return self::$values[$lang] = $out;
     }
 }

@@ -128,6 +128,10 @@ Dezelfde als bij het paginabeheer: alleen ingelogd, CSRF-token bij elk formulier
 - De pagina Diensten moet in de database staan (`php scripts/seed-content.php`); anders kunt u geen diensten toevoegen.
 - `config/placeholder_content.php` (de standaardlijst) wordt alleen nog gebruikt voor het seeden en voor een database zonder enige dienst.
 
+## Diagnose opgemaakte tekst
+
+`/beheer/diagnose/` (alleen ingelogd, alleen lezen) controleert of de server opgemaakte tekst veilig kan verwerken (PHP-extensie `dom`). Zie `docs/RICH_TEXT.md`.
+
 ## De eerste beheerder aanmaken
 
 ### Manier 1: in de Terminal (lokaal, of op een server met SSH)

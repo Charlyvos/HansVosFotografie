@@ -20,6 +20,7 @@ bedoeld voor STRATO shared hosting.
 ## Vereisten (Mac)
 
 - PHP 8.2 of hoger, bij voorkeur 8.4, met `pdo_sqlite`, `mbstring`, `gd` (WebP), `exif`, `fileinfo`
+- Voor opgemaakte tekst (rich text, vanaf milestone 2) ook `dom`; zonder die extensie blijft de site werken en wordt opgemaakte tekst veilig geweigerd (zie `docs/RICH_TEXT.md`)
 - Node.js is voor het draaien van de website niet nodig
 
 ## Lokaal starten en stoppen

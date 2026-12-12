@@ -29,6 +29,7 @@ use Throwable;
  *   /beheer/media/{id}/actie/          POST: archive of restore (met CSRF-token)
  *   /beheer/inloggen/    inlogformulier
  *   /beheer/uitloggen/   uitloggen (alleen POST, met CSRF-token)
+ *   /beheer/diagnose/    serverdiagnose voor opgemaakte tekst (alleen ingelogd, alleen lezen)
  *   /beheer/installatie/ eerste beheerder aanmaken (alleen zolang er geen beheerder is en een installatiecode is ingesteld)
  *
  * De publieke router weet niets van deze routes; App::run stuurt alles onder /beheer hierheen.
@@ -98,6 +99,7 @@ final class AdminController
             'inloggen' => $this->login($method, $post),
             'uitloggen' => $this->logout($method, $post),
             'installatie' => $this->setup($method, $post),
+            'diagnose' => $this->diagnose($method),
             default => $this->notFound(),
         };
     }
@@ -113,6 +115,21 @@ final class AdminController
             return $this->redirect(302, self::BASE . 'inloggen/');
         }
         return $this->page('dashboard', ['title' => 'Beheer']);
+    }
+
+    /**
+     * Diagnose van de server voor opgemaakte tekst (DOMDocument). Alleen voor ingelogde beheerders, alleen lezen en zonder
+     * gevoelige gegevens. Bedoeld voor hosting zonder SSH (STRATO): zie docs/RICH_TEXT.md.
+     */
+    private function diagnose(string $method): array
+    {
+        if ($method !== 'GET') {
+            return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.');
+        }
+        if ($this->auth->user() === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+        return $this->page('diagnose', ['title' => 'Diagnose', 'checks' => \App\Core\Rich::diagnose()]);
     }
 
     /**
