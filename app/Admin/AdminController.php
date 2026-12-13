@@ -5,6 +5,7 @@ namespace App\Admin;
 
 use App\Core\Config;
 use App\Core\Csrf;
+use App\Core\Rich;
 use App\Core\RateLimiter;
 use App\Core\Router;
 use App\Core\Security;
@@ -210,7 +211,19 @@ final class AdminController
             $tabs[] = ['code' => $code, 'label' => $names[$code] ?? strtoupper($code), 'current' => $code === $lang];
         }
 
+        // De editor (admin-rich.js) wordt alleen geladen als de pagina een rich-textveld heeft. Zolang config/rich_text.php
+        // leeg is (milestone 2.1) is dat nooit zo en blijft de strikte CSP gelden.
+        $hasRich = false;
+        foreach ($editor['sections'] as $section) {
+            foreach ($section['fields'] as $field) {
+                if ($field['type'] === 'longtext' && Rich::profile($field['key']) !== null) {
+                    $hasRich = true;
+                }
+            }
+        }
+
         return $this->page('page-edit', [
+            'scripts' => $hasRich ? ['admin-rich.js'] : [],
             'title' => 'Bewerken: ' . $editor['label'] . ' (' . ($names[$lang] ?? strtoupper($lang)) . ')',
             'editor' => $editor,
             'old' => $old,
@@ -516,6 +529,7 @@ final class AdminController
                 'categories' => $list['categories'],
                 'perPage' => $list['perPage'],
                 'scripts' => ['admin-media.js'],
+                'connect' => true,
                 'flash' => (string)Session::pull('flash_media', ''),
             ]);
         }
@@ -758,9 +772,11 @@ final class AdminController
     }
 
     /**
-     * Standaard beveiligingsheaders. Alleen een pagina die een eigen script aanvraagt (data['scripts'], nu alleen het
-     * mediaoverzicht) krijgt in de Content-Security-Policy ook script-src en connect-src voor de eigen site; inline
-     * scripts blijven geblokkeerd en alle andere pagina's houden de strikte standaard.
+     * Standaard beveiligingsheaders. Een pagina die een eigen script aanvraagt (data['scripts']) krijgt in de
+     * Content-Security-Policy script-src voor de eigen site. connect-src voor de eigen site komt er alleen bij als de pagina
+     * dat vraagt (data['connect'], nu alleen het mediaoverzicht voor het live zoeken). Inline scripts blijven geblokkeerd
+     * en alle andere pagina's houden de strikte standaard. Scripts van de editor (pagina-editor, alleen bij rich-textvelden)
+     * vragen geen connect-src.
      *
      * @param array<string, mixed> $data
      * @return list<string>
@@ -770,9 +786,10 @@ final class AdminController
         if (empty($data['scripts'])) {
             return self::HEADERS;
         }
+        $allow = "default-src 'none'; script-src 'self';" . (!empty($data['connect']) ? " connect-src 'self';" : '');
         return array_map(
             static fn(string $line): string => str_starts_with($line, 'Content-Security-Policy:')
-                ? str_replace("default-src 'none';", "default-src 'none'; script-src 'self'; connect-src 'self';", $line)
+                ? str_replace("default-src 'none';", $allow, $line)
                 : $line,
             self::HEADERS
         );

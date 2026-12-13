@@ -3,6 +3,8 @@
  * Pagina-editor voor een pagina in een taal.
  * Variabelen: editor (zie PageAdmin::editor), old, errors, formError, flash, tabs, langName, publicUrl,
  * images (zie PageImageAdmin::forEditor; afbeeldingsposities van deze pagina in deze taal).
+ * Een longtext-veld dat in config/rich_text.php staat (App\Core\Rich::profile) krijgt data-rich (profiel L of V); admin-rich.js maakt er
+ * dan een editor van. Zonder JavaScript blijft de textarea staan, met een waarschuwing dat het ruwe HTML is.
  * Bij een fout bevat old de ingevoerde waarden; anders leeg (dan geldt de waarde uit de database).
  */
 $key = $editor['key'];
@@ -118,7 +120,11 @@ $describe = static fn (string $name): string => isset($errors[$name])
 <?php foreach ($section['fields'] as $field): ?>
 <?php $name = 'field:' . $field['key']; $id = $domId($name); ?>
             <label for="<?= e($id) ?>"><?= e($field['label']) ?></label>
-<?php if ($field['type'] === 'longtext'): ?>
+<?php $profile = $field['type'] === 'longtext' ? \App\Core\Rich::profile($field['key']) : null; ?>
+<?php if ($profile !== null): ?>
+            <textarea id="<?= e($id) ?>" name="f[<?= e($field['key']) ?>]" rows="8" data-rich="<?= e($profile) ?>" data-rich-max="<?= (int)\App\Core\Rich::MAX_TEXT ?>" required<?= $describe($name) ?>><?= e($value($name, $field['value'])) ?></textarea>
+            <p class="hint rich-nojs" id="<?= e($id) ?>-nojs">Dit veld bevat opgemaakte tekst. Zonder JavaScript ziet u hier de ruwe HTML-code. Schakel JavaScript in om met de knoppen te kunnen opmaken, en pas de code anders niet aan.</p>
+<?php elseif ($field['type'] === 'longtext'): ?>
             <textarea id="<?= e($id) ?>" name="f[<?= e($field['key']) ?>]" rows="5" maxlength="<?= (int)\App\Admin\PageAdmin::LONGTEXT_MAX ?>" required<?= $describe($name) ?>><?= e($value($name, $field['value'])) ?></textarea>
 <?php else: ?>
             <input id="<?= e($id) ?>" name="f[<?= e($field['key']) ?>]" type="text" maxlength="<?= (int)\App\Admin\PageAdmin::TEXT_MAX ?>" value="<?= e($value($name, $field['value'])) ?>" required<?= $describe($name) ?>>

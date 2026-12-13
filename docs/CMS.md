@@ -207,7 +207,7 @@ Dit draait `tests/smoke.php` (publieke site), `tests/cms.php` (CMS-fundament), `
 - De beheeromgeving heeft https nodig op de echte site. Zonder https wordt de cookie niet als Secure gemarkeerd.
 - Beperking van pogingen werkt per IP-adres. Achter een gedeeld IP-adres (kantoor) tellen pogingen samen.
 - Wachtwoord vergeten: in deze mijlpaal is er geen herstelpagina. Een extra beheerder aanmaken kan met `php scripts/create-admin.php` (alleen met Terminal-toegang).
-- De Content-Security-Policy staat geen scripts toe, behalve op het mediaoverzicht: daar staan `script-src 'self'` en `connect-src 'self'` bij (voor het live zoeken, zie `docs/MEDIA.md`). Inline scripts blijven overal verboden. Een volgende pagina met JavaScript (foto-upload) moet zelf `scripts` aanvragen in `AdminController::page()`.
+- De Content-Security-Policy staat geen scripts toe, behalve op het mediaoverzicht (`script-src 'self'` en `connect-src 'self'`, voor het live zoeken, zie `docs/MEDIA.md`) en op een pagina-editor met rich-textvelden (alleen `script-src 'self'`, voor de opmaakeditor, zie `docs/RICH_TEXT.md`; in milestone 2.1 heeft nog geen enkele pagina zo'n veld). Inline scripts blijven overal verboden. Een volgende pagina met JavaScript (foto-upload) moet zelf `scripts` aanvragen in `AdminController::page()`; `connect-src` komt er alleen bij met `'connect' => true`.
 
 ## Handmatige controle van het paginabeheer (in de browser)
 

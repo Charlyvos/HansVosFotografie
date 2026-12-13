@@ -64,8 +64,14 @@ final class Rich
         'details', 'summary', 'center', 'li', 'hr', 'body', 'html',
     ];
 
+    /** Inhoudsprofielen van de editor: L beperkt (vet, cursief, links), V uitgebreid (ook koppen en lijsten). */
+    public const PROFILES = ['L', 'V'];
+    public const DEFAULT_PROFILE = 'L';
+
     /** @var array<string, true>|null */
     private static ?array $fields = null;
+    /** @var array<string, string>|null veldsleutel => profiel (L of V) */
+    private static ?array $profiles = null;
     private static bool $forceUnavailable = false;
     private static bool $logged = false;
 
@@ -78,18 +84,8 @@ final class Rich
      */
     public static function fields(): array
     {
-        if (self::$fields === null) {
-            $file = base_path('config/rich_text.php');
-            $raw = is_file($file) ? (array)require $file : [];
-            $keys = [];
-            foreach ((array)($raw['fields'] ?? []) as $key) {
-                if (is_string($key) && $key !== '') {
-                    $keys[$key] = true;
-                }
-            }
-            self::$fields = $keys;
-        }
-        return self::$fields;
+        self::load();
+        return self::$fields ?? [];
     }
 
     public static function isRichField(string $key): bool
@@ -97,10 +93,64 @@ final class Rich
         return isset(self::fields()[$key]);
     }
 
-    /** Alleen voor tests: een andere lijst velden gebruiken (null = terug naar het configuratiebestand). */
+    /**
+     * Inhoudsprofiel van een rich-textveld voor de editor: 'L' (beperkt) of 'V' (uitgebreid), of null als het veld
+     * geen rich-textveld is. Dit stuurt alleen de knoppen van de editor; de sanitizer blijft voor elk veld gelijk.
+     */
+    public static function profile(string $key): ?string
+    {
+        self::load();
+        return self::$profiles[$key] ?? null;
+    }
+
+    /**
+     * Alleen voor tests: een andere lijst velden gebruiken (null = terug naar het configuratiebestand).
+     * Een lijst met sleutels krijgt het standaardprofiel (L); een map sleutel => profiel stelt het profiel per veld in.
+     */
     public static function useFields(?array $keys): void
     {
-        self::$fields = $keys === null ? null : array_fill_keys(array_map('strval', array_values($keys)), true);
+        if ($keys === null) {
+            self::$fields = null;
+            self::$profiles = null;
+            return;
+        }
+        [self::$fields, self::$profiles] = self::normalizeFields($keys);
+    }
+
+    private static function load(): void
+    {
+        if (self::$fields !== null && self::$profiles !== null) {
+            return;
+        }
+        $file = base_path('config/rich_text.php');
+        $raw = is_file($file) ? (array)require $file : [];
+        [self::$fields, self::$profiles] = self::normalizeFields((array)($raw['fields'] ?? []));
+    }
+
+    /**
+     * Accepteert een lijst ['sleutel', ...] (standaardprofiel) of een map ['sleutel' => 'L'|'V'].
+     *
+     * @param array<int|string, mixed> $raw
+     * @return array{0: array<string, true>, 1: array<string, string>}
+     */
+    private static function normalizeFields(array $raw): array
+    {
+        $fields = [];
+        $profiles = [];
+        foreach ($raw as $name => $value) {
+            if (is_string($name) && $name !== '') {
+                $key = $name;
+                $profile = is_string($value) && in_array($value, self::PROFILES, true) ? $value : self::DEFAULT_PROFILE;
+            } elseif (is_int($name) && is_string($value) && $value !== '') {
+                $key = $value;
+                $profile = self::DEFAULT_PROFILE;
+            } else {
+                continue;
+            }
+            $fields[$key] = true;
+            $profiles[$key] = $profile;
+        }
+        return [$fields, $profiles];
     }
 
     // ------------------------------------------------------------------ beschikbaarheid
