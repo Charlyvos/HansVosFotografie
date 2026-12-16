@@ -21,13 +21,21 @@ use Throwable;
  *   /beheer/paginas/     paginaoverzicht (alleen ingelogd)
  *   /beheer/paginas/{pagina}/{taal}/   pagina-editor: GET toont het formulier, POST slaat op (alleen ingelogd, met CSRF-token)
  *   /beheer/paginas/{pagina}/{taal}/afbeelding/{plek}/   afbeelding van een pagina kiezen: GET toont de mediabibliotheek, POST koppelt (set) of wist (clear)
+ *   /beheer/paginas/contact/{taal}/sociale-media/   socialmedia-links van de website: POST slaat op (de links gelden voor alle talen; GET gaat terug naar de editor)
  *   /beheer/diensten/                  dienstenoverzicht (alleen ingelogd)
  *   /beheer/diensten/nieuw/            nieuwe dienst: GET formulier, POST toevoegen
  *   /beheer/diensten/{id}/             dienst bewerken: GET formulier, POST opslaan
  *   /beheer/diensten/{id}/actie/       POST: archive, restore, up of down (met CSRF-token)
+ *   /beheer/diensten/{id}/afbeelding/  foto van een dienst kiezen: GET toont de mediabibliotheek, POST koppelt (set) of wist (clear)
  *   /beheer/media/                     mediaoverzicht met zoeken, filteren en paginering (alleen ingelogd, alleen GET)
  *   /beheer/media/{id}/                detail van een foto (alleen GET)
  *   /beheer/media/{id}/actie/          POST: archive of restore (met CSRF-token)
+ *   /beheer/media/{id}/categorieen/    POST: de categorieen van een foto instellen (met CSRF-token)
+ *   /beheer/homepage/                  de vier portfoliofoto's van de homepage (alleen ingelogd)
+ *   /beheer/homepage/{1-4}/            foto kiezen of vervangen voor een positie: GET toont de mediabibliotheek, POST koppelt (set) of wist (clear)
+ *   /beheer/categorieen/               mediacategorieen: overzicht, /nieuw/, /{id}/ bewerken, /{id}/verwijderen/ (bevestigen en POST)
+ *   /beheer/lijsten/                   boeken, publicaties, prijzen en exposities: overzicht, /{soort}/nieuw/, /{id}/, /{id}/actie/ (omhoog, omlaag), /{id}/verwijderen/
+ *   /beheer/paginas/contact/{taal}/gegevens/   contactgegevens van de website: POST slaat op (gelden voor alle talen)
  *   /beheer/inloggen/    inlogformulier
  *   /beheer/uitloggen/   uitloggen (alleen POST, met CSRF-token)
  *   /beheer/diagnose/    serverdiagnose voor opgemaakte tekst (alleen ingelogd, alleen lezen)
@@ -89,10 +97,19 @@ final class AdminController
             return $this->pages($method, array_slice($segments, 1), $get, $post);
         }
         if (($segments[0] ?? '') === 'diensten') {
-            return $this->services($method, array_slice($segments, 1), $post);
+            return $this->services($method, array_slice($segments, 1), $get, $post);
         }
         if (($segments[0] ?? '') === 'media') {
             return $this->media($method, array_slice($segments, 1), $get, $post);
+        }
+        if (($segments[0] ?? '') === 'homepage') {
+            return $this->homepage($method, array_slice($segments, 1), $get, $post);
+        }
+        if (($segments[0] ?? '') === 'categorieen') {
+            return $this->categories($method, array_slice($segments, 1), $post);
+        }
+        if (($segments[0] ?? '') === 'lijsten') {
+            return $this->records($method, array_slice($segments, 1), $post);
         }
 
         return match ($route) {
@@ -136,7 +153,7 @@ final class AdminController
     /**
      * Paginabeheer: overzicht en editor. Alleen voor ingelogde beheerders; ongeldige pagina's of talen geven een 404.
      *
-     * @param list<string> $segments wat er na /beheer/paginas/ komt: [], [pagina], [pagina, taal] of [pagina, taal, 'afbeelding', plek]
+     * @param list<string> $segments wat er na /beheer/paginas/ komt: [], [pagina], [pagina, taal], [pagina, taal, 'afbeelding', plek] of ['contact', taal, 'sociale-media']
      * @param array<string, mixed> $get
      * @param array<string, mixed> $post
      */
@@ -160,6 +177,12 @@ final class AdminController
         $pageKey = $segments[0];
         if ($count === 4 && $segments[2] === 'afbeelding') {
             return $this->pageImage($method, $admin, $pageKey, $segments[1], $segments[3], $get, $post, (int)$user['id']);
+        }
+        if ($count === 3 && $pageKey === 'contact' && $segments[2] === 'sociale-media' && $admin->isPage($pageKey) && $admin->isLanguage($segments[1])) {
+            return $this->socialSave($method, $admin, $segments[1], $post, (int)$user['id']);
+        }
+        if ($count === 3 && $pageKey === 'contact' && $segments[2] === 'gegevens' && $admin->isPage($pageKey) && $admin->isLanguage($segments[1])) {
+            return $this->contactSave($method, $admin, $segments[1], $post, (int)$user['id']);
         }
         if ($count > 2 || !$admin->isPage($pageKey)) {
             return $this->pagesNotFound();
@@ -234,6 +257,8 @@ final class AdminController
             'langName' => $names[$lang] ?? strtoupper($lang),
             'publicUrl' => $publicUrl,
             'images' => (new PageImageAdmin($this->pdo, $admin->languages()))->forEditor($pageKey, $lang),
+            'social' => $pageKey === 'contact' ? (new SocialAdmin($this->pdo))->current() : null,
+            'details' => $pageKey === 'contact' ? (new ContactAdmin($this->pdo))->current() : null,
         ], $status);
     }
 
@@ -312,6 +337,44 @@ final class AdminController
         ]);
     }
 
+    /**
+     * Slaat de socialmedia-links op (bij de Contact-pagina). Alleen via POST, ingelogd, met CSRF-token. Bij een fout
+     * wordt niets opgeslagen en toont de editor de fouten.
+     *
+     * @param array<string, mixed> $post
+     */
+    private function socialSave(string $method, PageAdmin $admin, string $lang, array $post, int $userId): array
+    {
+        $editorUrl = self::BASE . 'paginas/contact/' . $lang . '/';
+        if ($admin->editor('contact', $lang) === null) {
+            return $this->notice(409, 'Pagina nog niet in de database', 'Deze pagina staat nog niet in de database. Draai in de Terminal: php scripts/seed-content.php', self::BASE . 'paginas/', 'Terug naar de pagina\'s');
+        }
+        if ($method !== 'POST') {
+            return $this->redirect(303, $editorUrl);
+        }
+
+        $social = new SocialAdmin($this->pdo);
+        $result = $social->validate($post);
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->pageForm($admin, 'contact', $lang, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+        }
+        if ($result['errors'] !== []) {
+            return $this->pageForm($admin, 'contact', $lang, $result['old'], $result['errors'], 'Er is niets opgeslagen. Controleer de gemarkeerde socialmedia-links (' . count($result['errors']) . ').', 422);
+        }
+
+        try {
+            $changed = $social->save($result['values']);
+            if ($changed > 0) {
+                $this->log($userId, 'social_saved', (string)$changed);
+            }
+        } catch (Throwable $e) {
+            error_log('Paginabeheer socialmedia: ' . $e->getMessage());
+            return $this->pageForm($admin, 'contact', $lang, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+        }
+        Session::set('flash_page', $changed > 0 ? 'De socialmedia-links zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+        return $this->redirect(303, $editorUrl);
+    }
+
     /** @param array<string, mixed> $post */
     private function pageSave(PageAdmin $admin, string $pageKey, string $lang, array $post, int $userId): array
     {
@@ -343,10 +406,11 @@ final class AdminController
     /**
      * Dienstenbeheer. Alleen voor ingelogde beheerders. Onbekende adressen of id's geven een 404.
      *
-     * @param list<string> $segments wat er na /beheer/diensten/ komt: [], [nieuw], [id] of [id, actie]
+     * @param list<string> $segments wat er na /beheer/diensten/ komt: [], [nieuw], [id], [id, actie] of [id, afbeelding]
+     * @param array<string, mixed> $get
      * @param array<string, mixed> $post
      */
-    private function services(string $method, array $segments, array $post): array
+    private function services(string $method, array $segments, array $get, array $post): array
     {
         $user = $this->auth->user();
         if ($user === null) {
@@ -384,6 +448,10 @@ final class AdminController
         }
         $id = (int)$segments[0];
 
+        if ($count === 2 && $segments[1] === 'afbeelding') {
+            return $this->serviceImage($method, $admin, $id, $get, $post, $userId);
+        }
+
         if ($count === 2) {
             if ($segments[1] !== 'actie') {
                 return $this->servicesNotFound();
@@ -414,6 +482,7 @@ final class AdminController
         return $this->page('service-edit', [
             'title' => $service === null ? 'Nieuwe dienst' : 'Dienst bewerken',
             'service' => $service,
+            'image' => $id !== null ? $admin->image($id) : null,
             'languages' => $admin->languages(),
             'names' => $names,
             'old' => $old,
@@ -452,6 +521,73 @@ final class AdminController
         }
 
         return $this->redirect(303, self::BASE . 'diensten/' . $id . '/');
+    }
+
+    /**
+     * Foto van een dienst kiezen: GET toont de actieve foto's uit de mediabibliotheek, POST koppelt de gekozen foto
+     * (action=set) of wist de koppeling (action=clear). De koppeling geldt voor alle talen. Alleen ingelogd, met CSRF-token.
+     *
+     * @param array<string, mixed> $get
+     * @param array<string, mixed> $post
+     */
+    private function serviceImage(string $method, ServiceAdmin $admin, int $id, array $get, array $post, int $userId): array
+    {
+        $editorUrl = self::BASE . 'diensten/' . $id . '/';
+        $selfUrl = $editorUrl . 'afbeelding/';
+
+        if ($method === 'POST') {
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $editorUrl, 'Terug naar de dienst');
+            }
+            $action = self::str($post, 'action');
+            try {
+                if ($action === 'set') {
+                    $raw = self::str($post, 'media_id');
+                    if (preg_match('/^[1-9][0-9]{0,9}$/', $raw) !== 1) {
+                        return $this->notice(422, 'Ongeldige foto', 'De gekozen foto is ongeldig. Er is niets gewijzigd.', $selfUrl, 'Terug naar de keuze');
+                    }
+                    $mediaId = (int)$raw;
+                    $changed = $admin->setImage($id, $mediaId);
+                    if ($changed) {
+                        $this->log($userId, 'service_image_set', $id . ':' . $mediaId);
+                    }
+                    Session::set('flash_service', $changed ? 'De foto is gekoppeld.' : 'Deze foto was al gekoppeld.');
+                } elseif ($action === 'clear') {
+                    $changed = $admin->clearImage($id);
+                    if ($changed) {
+                        $this->log($userId, 'service_image_clear', (string)$id);
+                    }
+                    Session::set('flash_service', $changed ? 'De koppeling is gewist. De standaardafbeelding wordt weer getoond.' : 'Er was geen koppeling om te wissen.');
+                } else {
+                    return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $selfUrl, 'Terug naar de keuze');
+                }
+            } catch (DomainException $e) {
+                return $this->notice(422, 'Niet opgeslagen', $e->getMessage() . ' Er is niets gewijzigd.', $selfUrl, 'Terug naar de keuze');
+            } catch (Throwable $e) {
+                error_log('Dienstenbeheer afbeelding: ' . $e->getMessage());
+                return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', $selfUrl, 'Terug naar de keuze');
+            }
+            return $this->redirect(303, $editorUrl);
+        }
+
+        $service = $admin->find($id);
+        if ($service === null) {
+            return $this->servicesNotFound();
+        }
+        $list = $admin->picker($get);
+        return $this->page('service-image', [
+            'title' => 'Foto kiezen',
+            'serviceTitle' => $service['langs']['nl']['title'] !== '' ? $service['langs']['nl']['title'] : $service['key'],
+            'image' => $admin->image($id),
+            'editorUrl' => $editorUrl,
+            'selfUrl' => $selfUrl,
+            'rows' => $list['rows'],
+            'total' => $list['total'],
+            'page' => $list['page'],
+            'pages' => $list['pages'],
+            'filters' => $list['filters'],
+            'categories' => $list['categories'],
+        ]);
     }
 
     /** @param array<string, mixed> $post */
@@ -528,6 +664,7 @@ final class AdminController
                 'filters' => $list['filters'],
                 'categories' => $list['categories'],
                 'perPage' => $list['perPage'],
+                'homeIds' => array_flip(\App\Core\HomePhotos::ids($this->pdo)),
                 'scripts' => ['admin-media.js'],
                 'connect' => true,
                 'flash' => (string)Session::pull('flash_media', ''),
@@ -540,13 +677,15 @@ final class AdminController
         $id = (int)$segments[0];
 
         if ($count === 2) {
-            if ($segments[1] !== 'actie') {
+            if ($segments[1] !== 'actie' && $segments[1] !== 'categorieen') {
                 return $this->mediaNotFound();
             }
             if ($method !== 'POST') {
                 return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/' . $id . '/', 'Naar de foto');
             }
-            return $this->mediaAction($admin, $id, $post, (int)$user['id']);
+            return $segments[1] === 'categorieen'
+                ? $this->mediaCategories($id, $post, (int)$user['id'])
+                : $this->mediaAction($admin, $id, $post, (int)$user['id']);
         }
 
         if ($method !== 'GET') {
@@ -556,10 +695,13 @@ final class AdminController
         if ($photo === null) {
             return $this->mediaNotFound();
         }
+        $categoryAdmin = new CategoryAdmin($this->pdo, $this->languages());
         return $this->page('media-detail', [
             'title' => 'Foto: ' . $photo['name'],
             'photo' => $photo,
             'usage' => $admin->usage($photo),
+            'assignable' => $categoryAdmin->assignable(),
+            'linked' => $categoryAdmin->photoCategoryIds($id),
             'flash' => (string)Session::pull('flash_media', ''),
         ]);
     }
@@ -597,6 +739,459 @@ final class AdminController
         }
         return $this->redirect(303, $back);
     }
+
+    // ------------------------------------------------------------------ homepagefoto's (ronde 2)
+
+    /** @return list<string> */
+    private function languages(): array
+    {
+        return array_values(array_map('strval', (array)Config::get('languages', ['nl', 'en'])));
+    }
+
+    /**
+     * De vier portfoliofoto's van de homepage: overzicht (GET), kiezen of vervangen (GET toont de mediabibliotheek, POST koppelt
+     * met action=set of wist met action=clear). Alleen ingelogd, met CSRF-token.
+     *
+     * @param list<string> $segments wat er na /beheer/homepage/ komt: [] of [positie]
+     * @param array<string, mixed> $get
+     * @param array<string, mixed> $post
+     */
+    private function homepage(string $method, array $segments, array $get, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+        $admin = new HomePhotoAdmin($this->pdo);
+        $overviewUrl = self::BASE . 'homepage/';
+
+        if ($segments === []) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $overviewUrl, 'Naar de homepage-foto\'s');
+            }
+            return $this->page('homepage-photos', [
+                'title' => 'Homepage-foto\'s',
+                'positions' => $admin->positions(),
+                'flash' => (string)Session::pull('flash_home', ''),
+            ]);
+        }
+
+        if (count($segments) !== 1 || preg_match('/^[1-9]$/', $segments[0]) !== 1 || !\App\Core\HomePhotos::isPosition((int)$segments[0])) {
+            return $this->notice(404, 'Positie niet gevonden', 'Deze positie bestaat niet.', $overviewUrl, 'Naar de homepage-foto\'s');
+        }
+        $position = (int)$segments[0];
+        $selfUrl = $overviewUrl . $position . '/';
+
+        if ($method === 'POST') {
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $overviewUrl, 'Terug naar de homepage-foto\'s');
+            }
+            $action = self::str($post, 'action');
+            try {
+                if ($action === 'set') {
+                    $raw = self::str($post, 'media_id');
+                    if (preg_match('/^[1-9][0-9]{0,9}$/', $raw) !== 1) {
+                        return $this->notice(422, 'Ongeldige foto', 'De gekozen foto is ongeldig. Er is niets gewijzigd.', $selfUrl, 'Terug naar de keuze');
+                    }
+                    $changed = $admin->set($position, (int)$raw);
+                    if ($changed) {
+                        $this->log((int)$user['id'], 'home_photo_set', $position . ':' . (int)$raw);
+                    }
+                    Session::set('flash_home', $changed ? 'De foto is gekozen voor positie ' . $position . '.' : 'Deze foto stond al op positie ' . $position . '.');
+                } elseif ($action === 'clear') {
+                    $changed = $admin->clear($position);
+                    if ($changed) {
+                        $this->log((int)$user['id'], 'home_photo_clear', (string)$position);
+                    }
+                    Session::set('flash_home', $changed ? 'Positie ' . $position . ' is gewist. Op de homepage staat daar nu geen foto.' : 'Positie ' . $position . ' was al leeg.');
+                } else {
+                    return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $selfUrl, 'Terug naar de keuze');
+                }
+            } catch (DomainException $e) {
+                return $this->notice(422, 'Niet opgeslagen', $e->getMessage() . ' Er is niets gewijzigd.', $selfUrl, 'Terug naar de keuze');
+            } catch (Throwable $e) {
+                error_log('Homepage-foto: ' . $e->getMessage());
+                return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', $selfUrl, 'Terug naar de keuze');
+            }
+            return $this->redirect(303, $overviewUrl);
+        }
+
+        $list = $admin->picker($get, $this->languages());
+        return $this->page('homepage-photo', [
+            'title' => 'Foto kiezen voor positie ' . $position,
+            'position' => $position,
+            'current' => $admin->position($position),
+            'overviewUrl' => $overviewUrl,
+            'selfUrl' => $selfUrl,
+            'rows' => $list['rows'],
+            'total' => $list['total'],
+            'page' => $list['page'],
+            'pages' => $list['pages'],
+            'filters' => $list['filters'],
+            'categories' => $list['categories'],
+            'taken' => $list['taken'],
+        ]);
+    }
+
+    // ------------------------------------------------------------------ contactgegevens (ronde 2)
+
+    /**
+     * Slaat de contactgegevens op (bij de Contact-pagina). Alleen via POST, ingelogd, met CSRF-token. Bij een fout wordt
+     * niets opgeslagen en toont de editor de fouten.
+     *
+     * @param array<string, mixed> $post
+     */
+    private function contactSave(string $method, PageAdmin $admin, string $lang, array $post, int $userId): array
+    {
+        $editorUrl = self::BASE . 'paginas/contact/' . $lang . '/';
+        if ($admin->editor('contact', $lang) === null) {
+            return $this->notice(409, 'Pagina nog niet in de database', 'Deze pagina staat nog niet in de database. Draai in de Terminal: php scripts/seed-content.php', self::BASE . 'paginas/', 'Terug naar de pagina\'s');
+        }
+        if ($method !== 'POST') {
+            return $this->redirect(303, $editorUrl);
+        }
+
+        $contact = new ContactAdmin($this->pdo);
+        $result = $contact->validate($post);
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->pageForm($admin, 'contact', $lang, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+        }
+        if ($result['errors'] !== []) {
+            return $this->pageForm($admin, 'contact', $lang, $result['old'], $result['errors'], 'Er is niets opgeslagen. Controleer de gemarkeerde contactgegevens (' . count($result['errors']) . ').', 422);
+        }
+        try {
+            $changed = $contact->save($result['values']);
+            if ($changed > 0) {
+                $this->log($userId, 'contact_saved', (string)$changed);
+            }
+        } catch (Throwable $e) {
+            error_log('Paginabeheer contactgegevens: ' . $e->getMessage());
+            return $this->pageForm($admin, 'contact', $lang, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+        }
+        Session::set('flash_page', $changed > 0 ? 'De contactgegevens zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+        return $this->redirect(303, $editorUrl);
+    }
+
+    // ------------------------------------------------------------------ categorieen (ronde 2)
+
+    /**
+     * Mediacategorieen beheren. Alleen ingelogd, met CSRF-token bij elke wijziging.
+     *
+     * @param list<string> $segments wat er na /beheer/categorieen/ komt: [], [nieuw], [id] of [id, verwijderen]
+     * @param array<string, mixed> $post
+     */
+    private function categories(string $method, array $segments, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+        $admin = new CategoryAdmin($this->pdo, $this->languages());
+        $base = self::BASE . 'categorieen/';
+        $userId = (int)$user['id'];
+        $count = count($segments);
+
+        if ($count === 0) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar de categorieën');
+            }
+            return $this->page('categories', [
+                'title' => 'Categorieën',
+                'rows' => $admin->overview(),
+                'languages' => $admin->languages(),
+                'flash' => (string)Session::pull('flash_category', ''),
+            ]);
+        }
+
+        if ($count === 1 && $segments[0] === 'nieuw') {
+            if ($method !== 'POST') {
+                return $this->categoryForm($admin, null, [], [], '', 200);
+            }
+            $result = $admin->validate($post, null);
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->categoryForm($admin, null, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+            }
+            if ($result['errors'] !== []) {
+                return $this->categoryForm($admin, null, $result['old'], $result['errors'], 'Er is niets opgeslagen. Controleer de gemarkeerde velden (' . count($result['errors']) . ').', 422);
+            }
+            try {
+                $id = $admin->create($result['values']);
+                $this->log($userId, 'category_created', (string)$id);
+            } catch (Throwable $e) {
+                error_log('Categoriebeheer: ' . $e->getMessage());
+                return $this->categoryForm($admin, null, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+            }
+            Session::set('flash_category', 'De categorie is toegevoegd. Hij staat nu als tabblad op de portfoliopagina.');
+            return $this->redirect(303, $base);
+        }
+
+        if ($count > 2 || preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) !== 1 || !$admin->isCategory((int)$segments[0])) {
+            return $this->notice(404, 'Categorie niet gevonden', 'Deze categorie bestaat niet.', $base, 'Naar de categorieën');
+        }
+        $id = (int)$segments[0];
+        $category = $admin->find($id);
+        if ($category === null) {
+            return $this->notice(404, 'Categorie niet gevonden', 'Deze categorie bestaat niet.', $base, 'Naar de categorieën');
+        }
+
+        if ($count === 2) {
+            if ($segments[1] !== 'verwijderen') {
+                return $this->notice(404, 'Categorie niet gevonden', 'Deze categorie bestaat niet.', $base, 'Naar de categorieën');
+            }
+            if ($method !== 'POST') {
+                return $this->page('category-delete', ['title' => 'Categorie verwijderen', 'category' => $category]);
+            }
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets verwijderd. Probeer het opnieuw.', $base, 'Terug naar de categorieën');
+            }
+            try {
+                $admin->delete($id);
+                $this->log($userId, 'category_deleted', (string)$id);
+            } catch (DomainException $e) {
+                return $this->notice(422, 'Niet verwijderd', $e->getMessage() . ' Er is niets verwijderd.', $base, 'Terug naar de categorieën');
+            } catch (Throwable $e) {
+                error_log('Categoriebeheer: ' . $e->getMessage());
+                return $this->notice(500, 'Verwijderen mislukt', 'Verwijderen is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', $base, 'Terug naar de categorieën');
+            }
+            Session::set('flash_category', 'De categorie is verwijderd. Er zijn geen foto\'s verloren gegaan.');
+            return $this->redirect(303, $base);
+        }
+
+        if ($category['locked']) {
+            return $this->notice(403, 'Vergrendelde categorie', 'Deze verborgen categorie wordt door de import gebruikt en kan niet worden gewijzigd.', $base, 'Terug naar de categorieën');
+        }
+        if ($method !== 'POST') {
+            return $this->categoryForm($admin, $category, [], [], '', 200);
+        }
+        $result = $admin->validate($post, $id);
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->categoryForm($admin, $category, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+        }
+        if ($result['errors'] !== []) {
+            return $this->categoryForm($admin, $category, $result['old'], $result['errors'], 'Er is niets opgeslagen. Controleer de gemarkeerde velden (' . count($result['errors']) . ').', 422);
+        }
+        try {
+            $changed = $admin->update($id, $result['values']);
+            if ($changed > 0) {
+                $this->log($userId, 'category_saved', (string)$id);
+            }
+        } catch (Throwable $e) {
+            error_log('Categoriebeheer: ' . $e->getMessage());
+            return $this->categoryForm($admin, $category, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+        }
+        Session::set('flash_category', $changed > 0 ? 'De wijzigingen zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+        return $this->redirect(303, $base);
+    }
+
+    /**
+     * @param array<string, mixed>|null $category
+     * @param array<string, string> $old
+     * @param array<string, string> $errors
+     */
+    private function categoryForm(CategoryAdmin $admin, ?array $category, array $old, array $errors, string $formError, int $status): array
+    {
+        return $this->page('category-edit', [
+            'title' => $category === null ? 'Nieuwe categorie' : 'Categorie bewerken',
+            'category' => $category,
+            'languages' => $admin->languages(),
+            'old' => $old,
+            'errors' => $errors,
+            'formError' => $formError,
+        ], $status);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function mediaCategories(int $id, array $post, int $userId): array
+    {
+        $back = self::BASE . 'media/' . $id . '/';
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $back, 'Terug naar de foto');
+        }
+        $ids = [];
+        foreach ((array)($post['categorie'] ?? []) as $raw) {
+            if (is_string($raw) && preg_match('/^[1-9][0-9]{0,9}$/', $raw) === 1) {
+                $ids[] = (int)$raw;
+            }
+        }
+        try {
+            $result = (new CategoryAdmin($this->pdo, $this->languages()))->setPhotoCategories($id, $ids);
+        } catch (Throwable $e) {
+            error_log('Mediabeheer categorieen: ' . $e->getMessage());
+            Session::set('flash_media', 'Opslaan is mislukt. Er is niets gewijzigd.');
+            return $this->redirect(303, $back);
+        }
+        if ($result['added'] + $result['removed'] > 0) {
+            $this->log($userId, 'photo_categories', $id . ':+' . $result['added'] . '-' . $result['removed']);
+            Session::set('flash_media', 'De categorieën van de foto zijn opgeslagen.');
+        } else {
+            Session::set('flash_media', 'Er is niets gewijzigd.');
+        }
+        return $this->redirect(303, $back);
+    }
+
+    // ------------------------------------------------------------------ boeken, publicaties, prijzen en exposities (ronde 2)
+
+    /**
+     * @param list<string> $segments wat er na /beheer/lijsten/ komt: [], [soort, nieuw], [id], [id, actie] of [id, verwijderen]
+     * @param array<string, mixed> $post
+     */
+    private function records(string $method, array $segments, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+        $admin = new RecordAdmin($this->pdo, $this->languages());
+        $base = self::BASE . 'lijsten/';
+        $userId = (int)$user['id'];
+        $count = count($segments);
+
+        if (!$admin->ready()) {
+            return $this->notice(409, 'Nog niet beschikbaar', 'Dit onderdeel heeft een databasemigratie nodig. Draai in de Terminal: php scripts/seed-content.php', self::BASE, 'Naar het beheer');
+        }
+        try {
+            $admin->ensureSource();
+        } catch (Throwable $e) {
+            error_log('Lijstenbeheer: ' . $e->getMessage());
+            return $this->notice(500, 'Overnemen mislukt', 'De bestaande lijsten konden niet worden overgenomen. Er is niets gewijzigd.', self::BASE, 'Naar het beheer');
+        }
+        $notFound = fn(): array => $this->notice(404, 'Niet gevonden', 'Dit item of deze soort bestaat niet.', $base, 'Naar de lijsten');
+
+        if ($count === 0) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar de lijsten');
+            }
+            return $this->page('records', [
+                'title' => 'Boeken, publicaties, prijzen en exposities',
+                'groups' => RecordAdmin::GROUPS,
+                'items' => $admin->overview(),
+                'languages' => $admin->languages(),
+                'flash' => (string)Session::pull('flash_record', ''),
+            ]);
+        }
+
+        if ($count === 2 && $segments[1] === 'nieuw') {
+            $group = RecordAdmin::groupForSlug($segments[0]);
+            if ($group === null) {
+                return $notFound();
+            }
+            if ($method !== 'POST') {
+                return $this->recordForm($admin, $group, null, [], [], '', 200);
+            }
+            $result = $admin->validate($post);
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->recordForm($admin, $group, null, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+            }
+            if ($result['errors'] !== []) {
+                return $this->recordForm($admin, $group, null, $result['old'], $result['errors'], 'Er is niets opgeslagen. Controleer de gemarkeerde velden (' . count($result['errors']) . ').', 422);
+            }
+            try {
+                $id = $admin->create($group, $result['values']);
+                $this->log($userId, 'record_created', $group . ':' . $id);
+            } catch (Throwable $e) {
+                error_log('Lijstenbeheer: ' . $e->getMessage());
+                return $this->recordForm($admin, $group, null, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+            }
+            Session::set('flash_record', 'Het item is toegevoegd.');
+            return $this->redirect(303, $base);
+        }
+
+        if ($count > 2 || preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) !== 1) {
+            return $notFound();
+        }
+        $id = (int)$segments[0];
+        $item = $admin->find($id);
+        if ($item === null) {
+            return $notFound();
+        }
+
+        if ($count === 2) {
+            if ($segments[1] === 'actie') {
+                if ($method !== 'POST') {
+                    return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar de lijsten');
+                }
+                if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                    return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $base, 'Terug naar de lijsten');
+                }
+                $action = self::str($post, 'action');
+                if ($action !== 'up' && $action !== 'down') {
+                    return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $base, 'Terug naar de lijsten');
+                }
+                try {
+                    $done = $admin->move($id, $action);
+                } catch (Throwable $e) {
+                    error_log('Lijstenbeheer: ' . $e->getMessage());
+                    Session::set('flash_record', 'De actie is mislukt. Er is niets gewijzigd.');
+                    return $this->redirect(303, $base);
+                }
+                if ($done) {
+                    $this->log($userId, 'record_' . $action, (string)$id);
+                }
+                Session::set('flash_record', $done ? 'De volgorde is aangepast.' : 'Er is niets gewijzigd.');
+                return $this->redirect(303, $base);
+            }
+            if ($segments[1] === 'verwijderen') {
+                if ($method !== 'POST') {
+                    return $this->page('record-delete', ['title' => 'Item verwijderen', 'item' => $item, 'groupLabel' => RecordAdmin::GROUPS[$item['group']][2]]);
+                }
+                if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                    return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets verwijderd. Probeer het opnieuw.', $base, 'Terug naar de lijsten');
+                }
+                try {
+                    $admin->delete($id);
+                    $this->log($userId, 'record_deleted', $item['group'] . ':' . $id);
+                } catch (Throwable $e) {
+                    error_log('Lijstenbeheer: ' . $e->getMessage());
+                    return $this->notice(500, 'Verwijderen mislukt', 'Verwijderen is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', $base, 'Terug naar de lijsten');
+                }
+                Session::set('flash_record', 'Het item is verwijderd.');
+                return $this->redirect(303, $base);
+            }
+            return $notFound();
+        }
+
+        if ($method !== 'POST') {
+            return $this->recordForm($admin, $item['group'], $item, [], [], '', 200);
+        }
+        $result = $admin->validate($post);
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->recordForm($admin, $item['group'], $item, $result['old'], [], 'Het formulier is verlopen. Er is niets opgeslagen. Probeer het opnieuw.', 403);
+        }
+        if ($result['errors'] !== []) {
+            return $this->recordForm($admin, $item['group'], $item, $result['old'], $result['errors'], 'Er is niets opgeslagen. Controleer de gemarkeerde velden (' . count($result['errors']) . ').', 422);
+        }
+        try {
+            $changed = $admin->update($id, $result['values']);
+            if ($changed) {
+                $this->log($userId, 'record_saved', $item['group'] . ':' . $id);
+            }
+        } catch (Throwable $e) {
+            error_log('Lijstenbeheer: ' . $e->getMessage());
+            return $this->recordForm($admin, $item['group'], $item, $result['old'], [], 'Opslaan is mislukt. Er is niets gewijzigd. Probeer het later opnieuw.', 500);
+        }
+        Session::set('flash_record', $changed ? 'De wijzigingen zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+        return $this->redirect(303, $base);
+    }
+
+    /**
+     * @param array<string, mixed>|null $item
+     * @param array<string, string> $old
+     * @param array<string, string> $errors
+     */
+    private function recordForm(RecordAdmin $admin, string $group, ?array $item, array $old, array $errors, string $formError, int $status): array
+    {
+        return $this->page('record-edit', [
+            'title' => $item === null ? 'Nieuw item: ' . RecordAdmin::GROUPS[$group][0] : 'Item bewerken',
+            'group' => $group,
+            'groupInfo' => RecordAdmin::GROUPS[$group],
+            'item' => $item,
+            'languages' => $admin->languages(),
+            'old' => $old,
+            'errors' => $errors,
+            'formError' => $formError,
+        ], $status);
+    }
+
 
     private function mediaNotFound(): array
     {

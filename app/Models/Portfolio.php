@@ -5,6 +5,7 @@ namespace App\Models;
 
 use App\Core\Config;
 use App\Core\Database;
+use App\Core\HomePhotos;
 use App\Core\Slots;
 use PDO;
 use Throwable;
@@ -91,48 +92,53 @@ final class Portfolio
     }
 
     /**
-     * Selectie voor de homepage: uitgelichte foto's, anders de eerste foto van elke categorie,
-     * anders placeholders.
+     * De vier handmatig gekozen foto's voor de homepage, op de volgorde van het CMS (positie 1 tot en met 4, zie
+     * App\\Core\\HomePhotos). Onafhankelijk van de portfoliocategorieen. Een lege positie, een gearchiveerde foto, een
+     * verdwenen foto of een foto zonder bruikbare formaten wordt overgeslagen: er verschijnt nooit een kapotte afbeelding
+     * en er is geen automatische aanvulling. Dezelfde foto komt hooguit een keer voor.
      *
-     * @return list<array<string, mixed>>
+     * @return list<array<string, mixed>> tussen 0 en $limit foto's
      */
-    public static function selection(string $lang, int $limit = 4, ?PDO $pdo = null): array
+    public static function selection(string $lang, int $limit = HomePhotos::COUNT, ?PDO $pdo = null): array
     {
-        $photos = [];
-
         try {
             $pdo ??= Database::connection();
+            $positions = array_slice(HomePhotos::ids($pdo), 0, max(0, $limit), true);
+            if ($positions === []) {
+                return [];
+            }
+
+            $ids = array_values(array_unique($positions));
+            $params = ['lang' => $lang, 'fallback' => 'nl'];
+            $names = [];
+            foreach ($ids as $n => $id) {
+                $params['id' . $n] = $id;
+                $names[] = ':id' . $n;
+            }
             $statement = $pdo->prepare(
                 self::PHOTO_SELECT . 'FROM photos p' . self::PHOTO_JOINS
-                . ' WHERE p.is_featured = 1 AND p.archived_at IS NULL ORDER BY p.featured_sort, p.id LIMIT ' . (int)$limit
+                . ' WHERE p.archived_at IS NULL AND p.id IN (' . implode(', ', $names) . ')'
             );
-            $statement->execute(['lang' => $lang, 'fallback' => 'nl']);
+            $statement->execute($params);
+            $byId = [];
             foreach ($statement->fetchAll() as $row) {
-                $photos[] = self::photoFromRow($row);
+                $byId[(int)$row['id']] = self::photoFromRow($row);
             }
         } catch (Throwable) {
-            // Geen database of tabel: dan placeholders.
+            // Geen database of tabel: dan geen foto's (en dus geen kapotte afbeeldingen).
+            return [];
         }
 
-        if (count($photos) < $limit) {
-            foreach (self::categories($lang, false, $pdo) as $category) {
-                if (count($photos) >= $limit) {
-                    break;
-                }
-                if ($category['id'] === null) {
-                    continue;
-                }
-                $first = self::dbPhotos($pdo, (int)$category['id'], $lang, 1);
-                if ($first !== [] && !self::contains($photos, $first[0]['id'])) {
-                    $photos[] = $first[0];
-                }
+        $photos = [];
+        $seen = [];
+        foreach ($positions as $id) {
+            if (isset($seen[$id]) || !isset($byId[$id]) || $byId[$id]['image'] === null) {
+                continue;
             }
+            $seen[$id] = true;
+            $photos[] = $byId[$id];
         }
-
-        for ($n = count($photos) + 1; $n <= $limit; $n++) {
-            $photos[] = self::placeholder('select-' . $n, 'select ' . $n);
-        }
-        return array_slice($photos, 0, $limit);
+        return $photos;
     }
 
     /**
@@ -254,6 +260,45 @@ final class Portfolio
         ];
     }
 
+    /**
+     * Afbeeldingen van losse foto's uit de mediabibliotheek op id (bijvoorbeeld de foto van een dienst), in dezelfde vorm
+     * als image(). Gearchiveerde foto's, onbekende id's en foto's zonder bruikbare formaten ontbreken in het resultaat.
+     *
+     * @param list<int> $ids
+     * @return array<int, array{src: string, srcset: string, width: int|null, height: int|null}> foto-id => afbeelding
+     */
+    public static function images(array $ids, ?PDO $pdo = null): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        try {
+            $pdo ??= Database::connection();
+            $statement = $pdo->prepare(
+                'SELECT id, width, height, variants FROM photos WHERE archived_at IS NULL AND id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')'
+            );
+            $statement->execute($ids);
+            $rows = $statement->fetchAll();
+        } catch (Throwable) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($rows as $row) {
+            $image = self::image(
+                (string)($row['variants'] ?? ''),
+                isset($row['width']) ? (int)$row['width'] : null,
+                isset($row['height']) ? (int)$row['height'] : null
+            );
+            if ($image !== null) {
+                $out[(int)$row['id']] = $image;
+            }
+        }
+        return $out;
+    }
+
     /** @return array{src: string, srcset: string, width: int|null, height: int|null}|null */
     public static function image(string $json, ?int $width, ?int $height): ?array
     {
@@ -369,16 +414,5 @@ final class Portfolio
             return (string)$a;
         }
         return (string)($b ?? '');
-    }
-
-    /** @param list<array<string, mixed>> $photos */
-    private static function contains(array $photos, mixed $id): bool
-    {
-        foreach ($photos as $photo) {
-            if ($photo['id'] !== null && $photo['id'] === $id) {
-                return true;
-            }
-        }
-        return false;
     }
 }

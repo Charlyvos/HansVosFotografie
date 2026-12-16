@@ -92,6 +92,14 @@ return [
         'categories' => 'Categories',
         'empty' => 'Photos in this category are coming soon.',
         'hero_ph' => 'Header photo',
+        'lightbox' => [
+            'open' => 'Enlarge photo: %s',
+            'dialog' => 'Large view of the photo',
+            'close' => 'Close',
+            'prev' => 'Previous photo',
+            'next' => 'Next photo',
+            'counter' => 'Photo {n} of {total}',
+        ],
     ],
 
     'about' => [

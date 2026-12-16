@@ -171,7 +171,7 @@ try {
     // ------------------------------------------------------------ beschikbaarheid
     echo "Beschikbaarheid en configuratie\n";
     check('DOMDocument is beschikbaar in deze omgeving (anders kunnen de overige controles niet draaien)', Rich::available() && extension_loaded('dom'));
-    check('De lijst met rich-textvelden is in milestone 1 leeg: nog geen enkel veld is rich text', Rich::fields() === [] && !Rich::isRichField('about.intro_2'));
+    check('De lijst met rich-textvelden bevat sinds ronde 2 alleen de twee langere contactteksten', array_keys(Rich::fields()) === ['contact_page.intro', 'contact_page.area_text'] && !Rich::isRichField('about.intro_2'));
     check('De maximale zichtbare tekstlengte is gelijk aan die van de bestaande lange tekstvelden', Rich::MAX_TEXT === PageAdmin::LONGTEXT_MAX);
     $diagnose = Rich::diagnose();
     check('De diagnose meldt PHP, dom, libxml, mbstring en een geslaagde opschoontest', count($diagnose) === 5 && array_sum(array_map(static fn(array $c): int => $c['ok'] ? 1 : 0, $diagnose)) === 5);
@@ -352,9 +352,9 @@ try {
     // De publieke pagina's gebruiken rich() nog niet.
     $usesRich = false;
     foreach (glob(base_path('app/Views/*/*.php')) ?: [] as $file) {
-        $usesRich = $usesRich || str_contains((string)file_get_contents($file), 'rich(');
+        $usesRich = $usesRich || (!str_ends_with($file, '/pages/contact.php') && str_contains((string)file_get_contents($file), 'rich('));
     }
-    check('Geen enkele template gebruikt rich() al: de publieke uitvoer is in deze milestone niet veranderd', !$usesRich);
+    check('Alleen de contactpagina gebruikt rich() (ronde 2); geen andere template', !$usesRich && substr_count((string)file_get_contents(base_path('app/Views/pages/contact.php')), 'rich(') === 2);
     $pdoPlain = $fresh();
     $before = $pages->show('home', 'nl') . $pages->show('services', 'en');
     Rich::useFields(['home.hero.text']);
@@ -438,8 +438,8 @@ try {
         }
     }
     check('De publieke templates en partials gebruiken de sanitizer nog niet', $viewsClean);
-    check('PageAdmin, ServiceAdmin en de Content-schema\'s zijn niet aangeraakt: geen richtext-type in config/page_types.php', !str_contains((string)file_get_contents(base_path('config/page_types.php')), 'richtext') && !str_contains((string)file_get_contents(base_path('app/Admin/PageAdmin.php')), 'Rich::') && !str_contains((string)file_get_contents(base_path('app/Admin/ServiceAdmin.php')), 'Rich::'));
-    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 005', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql']);
+    check('ServiceAdmin en de Content-schema\'s zijn niet aangeraakt: geen richtext-type in config/page_types.php; alleen PageAdmin kent Rich (ronde 2)', !str_contains((string)file_get_contents(base_path('config/page_types.php')), 'richtext') && str_contains((string)file_get_contents(base_path('app/Admin/PageAdmin.php')), 'Rich::') && !str_contains((string)file_get_contents(base_path('app/Admin/ServiceAdmin.php')), 'Rich::'));
+    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
     $source = (string)file_get_contents(base_path('app/Core/Rich.php'));
     check('De sanitizer gebruikt geen regex op HTML (alleen op tekens, schema\'s en witruimte) en geen onveilige functies', !str_contains($source, 'strip_tags($html') && !str_contains($source, 'eval(') && !str_contains($source, 'unserialize') && !str_contains($source, 'saveHTML') && !str_contains($source, 'preg_replace_callback'));
     // Gewijzigd in milestone 2.1: admin-rich.js bestaat nu (de editor). De bedoeling van de controle, geen dependencies en geen

@@ -294,7 +294,7 @@ try {
 
     // ------------------------------------------------------------ categorie websitebeelden
     echo "\nVerborgen categorie websitebeelden\n";
-    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 005', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql']);
+    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
     check('De catalogusmapping neemt websitebeelden mee, naar dezelfde mapnaam als de importer verwacht', str_contains((string)file_get_contents(base_path('scripts/build-catalog-import.php')), "'websitebeelden' => 'websitebeelden'") && array_keys(PhotoImporter::HIDDEN_CATEGORIES) === ['websitebeelden']);
     check('De categorie staat niet in de publieke placeholderlijst (geen publieke tab)', !str_contains((string)file_get_contents(base_path('config/placeholder_content.php')), 'websitebeelden'));
 

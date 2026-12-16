@@ -44,6 +44,9 @@
 <?php endif; ?>
     <link rel="stylesheet" href="<?= e(asset('css/site.css')) ?>">
     <script src="<?= e(asset('js/site.js')) ?>" defer></script>
+<?php foreach (($scripts ?? []) as $script): ?>
+    <script src="<?= e(asset('js/' . $script)) ?>" defer></script>
+<?php endforeach; ?>
 </head>
 <body class="<?= e($bodyClass) ?>">
 <a class="skip-link" href="#main"><?= e(t('skip_to_content')) ?></a>

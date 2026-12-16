@@ -13,7 +13,16 @@
     'slotLabel' => t('portfolio.hero_ph'),
 ]) ?>
 
-<section class="section section--light portfolio" data-portfolio data-slugs="<?= e((string)json_encode($slugMap, JSON_UNESCAPED_UNICODE)) ?>">
+<?php
+$lightboxLabels = [
+    'dialog' => t('portfolio.lightbox.dialog'),
+    'close' => t('portfolio.lightbox.close'),
+    'prev' => t('portfolio.lightbox.prev'),
+    'next' => t('portfolio.lightbox.next'),
+    'counter' => t('portfolio.lightbox.counter'),
+];
+?>
+<section class="section section--light portfolio" data-portfolio data-slugs="<?= e((string)json_encode($slugMap, JSON_UNESCAPED_UNICODE)) ?>" data-lightbox-labels="<?= e((string)json_encode($lightboxLabels, JSON_UNESCAPED_UNICODE)) ?>">
     <div class="container">
         <div class="tabs" role="tablist" aria-label="<?= e(t('portfolio.categories')) ?>" data-tablist>
 <?php foreach ($tabs as $i => $tab): ?>
@@ -30,15 +39,22 @@
 <?php else: ?>
                 <ul class="masonry">
 <?php foreach ($tab['photos'] as $photo): ?>
+<?php $full = image_largest($photo['image'] ?? null); ?>
                     <li class="masonry__item">
+<?php if ($full !== null): ?>
+                        <a class="masonry__link" href="<?= e($full['src']) ?>" data-lightbox data-srcset="<?= e($full['srcset']) ?>"<?= !empty($photo['width']) ? ' data-width="' . (int)$photo['width'] . '"' : '' ?><?= !empty($photo['height']) ? ' data-height="' . (int)$photo['height'] . '"' : '' ?> data-caption="<?= e((string)($photo['title'] ?? '')) ?>" aria-label="<?= e(sprintf(t('portfolio.lightbox.open'), (string)($photo['title'] ?? '') !== '' ? (string)$photo['title'] : (string)($photo['alt'] ?? ''))) ?>">
+<?php endif; ?>
                         <?= partial('photo', [
                             'image' => $photo['image'],
                             'slot' => $photo['slot'],
                             'label' => $photo['label'],
-                            'alt' => $photo['alt'],
+                            'alt' => $full !== null ? '' : $photo['alt'],
                             'ratio' => $photo['ratio'] ?? '3 / 2',
                             'sizes' => '(min-width: 62em) 30vw, (min-width: 36em) 48vw, 100vw',
                         ]) ?>
+<?php if ($full !== null): ?>
+                        </a>
+<?php endif; ?>
                     </li>
 <?php endforeach; ?>
                 </ul>

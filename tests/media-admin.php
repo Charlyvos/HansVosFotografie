@@ -250,7 +250,9 @@ try {
     }
     check('Fixture: 30 foto\'s, geen enkele gearchiveerd', scalar($pdo, 'SELECT COUNT(*) FROM photos') === 30 && scalar($pdo, 'SELECT COUNT(*) FROM photos WHERE archived_at IS NOT NULL') === 0);
     check('Het portfolio toont per categorie alle foto\'s in de bestaande volgorde (volgorde en id\'s)', $tabOk);
-    check('De homepage-selectie is: de uitgelichte foto, daarna de eerste foto van elke categorie', array_column(Portfolio::selection('nl', 4), 'id') === [5, 1, 2, 3]);
+    // Ronde 2: de homepagefoto's zijn handmatig gekozen (settings home.photo.N); de fixture kiest 5, 1, 2 en 3.
+    $pdo->exec("INSERT INTO settings (setting_key, setting_value) VALUES ('home.photo.1', '5'), ('home.photo.2', '1'), ('home.photo.3', '2'), ('home.photo.4', '3')");
+    check('De homepage-selectie is: de vier gekozen foto\'s op volgorde van positie', array_column(Portfolio::selection('nl', 4), 'id') === [5, 1, 2, 3]);
     $initialSnapshot = snapshot($pdo);
     $initialPrint = directoryPrint($mediaDir);
     $initialPublic = $render();
@@ -336,7 +338,7 @@ try {
     check('Per foto: bestandsnaam, afmetingen, grootte van het origineel, categorie en status', str_contains($body, 'IMG_0008.jpg') && str_contains($body, '1280 × 853 px') && str_contains($body, 'origineel 4,0 MB') && str_contains($body, 'Categorieën: ') && str_contains($body, '<span class="badge">Actief</span>'));
     check('Foto\'s zonder bestandsnaam tonen de bestandssleutel, foto\'s zonder metadata geen fout', str_contains($body, '>' . $key(29) . '<') && str_contains($body, '>' . $key(30) . '<'));
     check('Een foto zonder varianten krijgt een lege plek in plaats van een afbeelding', str_contains($body, 'media-card__thumb--none'));
-    check('Een expliciet uitgelichte foto is gemarkeerd', str_contains((string)$list($ctl, ['pagina' => '2'])['body'], 'Uitgelicht (1)'));
+    check('Een gekozen homepagefoto is gemarkeerd met zijn positie', str_contains((string)$list($ctl, ['pagina' => '2'])['body'], 'Homepage (1)'));
     check('Bestandsnamen met HTML worden geëscaped (geen XSS)', !str_contains($body, '<script>alert(1)') && str_contains($body, '&lt;script&gt;alert(1)&lt;/script&gt;.jpg'));
 
     // ------------------------------------------------------------ zoeken en filteren
@@ -420,8 +422,8 @@ try {
     // ------------------------------------------------------------ gebruiksinformatie
     echo "\nGebruiksinformatie\n";
     $detailOf = static fn(int $id): string => (string)$ctl->handle('GET', '/beheer/media/' . $id . '/', [], [])['body'];
-    check('Expliciet uitgelicht: duidelijk benoemd met volgorde', str_contains($detailOf(5), 'Expliciet uitgelicht op de homepage (volgorde 1).'));
-    check('Eerste foto van een categorie: automatische terugvalselectie, niet expliciet uitgelicht', str_contains($detailOf(1), 'automatische terugvalselectie') && str_contains($detailOf(1), 'niet expliciet uitgelicht'));
+    check('Gekozen homepagefoto: duidelijk benoemd met positie', str_contains($detailOf(5), 'Gekozen als homepagefoto op positie 1.'));
+    check('Een foto die niet is gekozen: niet op de homepage, ook al is hij de eerste van een categorie', str_contains($detailOf(4), 'Niet op de homepage.'));
     check('Foto buiten de selectie: niet op de homepage', str_contains($detailOf(7), 'Niet op de homepage.') && str_contains($detailOf(4), 'Niet op de homepage.'));
     check('Alleen aantoonbaar gebruik: categorieën, uitlichting en homepage; de rest wordt uitdrukkelijk niet getoond', str_contains($detailOf(7), 'worden in de huidige applicatie niet gebruikt') && !str_contains($detailOf(7), 'Projecten:') && !str_contains($detailOf(7), 'OG-afbeelding'));
     $pdo->exec('INSERT INTO categories (sort_order, is_visible) VALUES (50, 0)');
@@ -483,17 +485,17 @@ try {
     check('Gearchiveerde foto verdwijnt uit het portfolio, ook uit de tweede categorie waarin ze stond (NL en EN)', !str_contains($after['portfolio.nl'], $key(1)) && !str_contains($after['portfolio.en'], $key(1)) && str_contains($after['portfolio.nl'], $key(2)));
     $tabCounts = array_map(static fn(array $tab): int => count($tab['photos']), Portfolio::tabs('nl'));
     check('De overige foto\'s en hun volgorde in het portfolio blijven gelijk', $tabCounts === [7, 8, 7, 7] && array_column(Portfolio::tabs('nl')[0]['photos'], 'id') === array_values(array_diff($expectedTab[1], [1])));
-    check('De terugvalselectie schuift door: volgende actieve foto per categorie, de uitgelichte blijft staan', $selection === [5, 2, 3, 4] && str_contains($after['home.nl'], $key(4)) && str_contains($after['home.nl'], $key(5)));
+    check('Een gearchiveerde foto valt weg uit de selectie; er wordt niets automatisch aangevuld', $selection === [5, 2, 3] && str_contains($after['home.nl'], $key(5)) && !str_contains($after['home.nl'], $key(4)));
     $html = $detailOf(4);
-    check('Het beheer toont dat foto 4 nu in de automatische terugvalselectie staat', str_contains($html, 'automatische terugvalselectie'));
+    check('Een niet gekozen foto blijft "Niet op de homepage"', str_contains($detailOf(4), 'Niet op de homepage.'));
     $html = $detailOf(1);
-    check('Een gearchiveerde foto: uitleg over de terugval, zonder historisch gebruik te claimen', str_contains($html, 'Een gearchiveerde foto staat niet op de homepage.') && str_contains($html, 'Er wordt niet bijgehouden of deze foto eerder in die terugval stond.'));
+    check('Een gearchiveerde, gekozen foto: uitleg dat de positie wordt overgeslagen en na terugzetten terugkomt', str_contains($html, 'Gekozen als homepagefoto op positie 2, maar gearchiveerd') && str_contains($html, 'Na terugzetten staat hij daar weer'));
     $act($ctl, 1, 'restore');
     check('Na terugzetten is de publieke HTML byte voor byte gelijk aan de oorspronkelijke (homepage en portfolio, NL en EN)', $render() === $initialPublic && snapshot($pdo) === $initialSnapshot);
 
     $act($ctl, 5, 'archive');
     $after = $render();
-    check('Een expliciet uitgelichte foto die wordt gearchiveerd verdwijnt van de homepage; de terugval vult aan', !str_contains($after['home.nl'], $key(5)) && array_column(Portfolio::selection('nl', 4), 'id') === [1, 2, 3, 4] && str_contains($detailOf(5), 'Expliciet uitgelicht (volgorde 1). Die instelling blijft bewaard'));
+    check('Een gekozen foto die wordt gearchiveerd verdwijnt van de homepage; de positie wordt overgeslagen', !str_contains($after['home.nl'], $key(5)) && array_column(Portfolio::selection('nl', 4), 'id') === [1, 2, 3] && str_contains($detailOf(5), 'Gekozen als homepagefoto op positie 1, maar gearchiveerd'));
     check('De uitlichting zelf blijft bewaard in de database', scalar($pdo, 'SELECT COUNT(*) FROM photos WHERE id = 5 AND is_featured = 1 AND featured_sort = 1') === 1);
     $act($ctl, 5, 'restore');
     check('Terugzetten van de uitgelichte foto herstelt de homepage exact', $render() === $initialPublic);
@@ -526,7 +528,8 @@ try {
 
     // Meer uitgelichte foto's dan de selectie kan tonen
     $pdo->exec('UPDATE photos SET is_featured = 1, featured_sort = id WHERE id IN (6, 7, 8, 9)');
-    check('Meer dan vier uitgelichte foto\'s: de vijfde valt buiten de selectie en dat wordt zo gemeld', array_column(Portfolio::selection('nl', 4), 'id') === [5, 6, 7, 8] && str_contains($detailOf(9), 'staat nu niet in de homepage-selectie van 4 foto\'s') && str_contains($detailOf(6), 'Expliciet uitgelicht op de homepage (volgorde 6).'));
+    check('De selectie is nooit groter dan de vier posities, ook niet als er veel foto\'s uitgelicht zijn (is_featured speelt geen rol meer)', array_column(Portfolio::selection('nl', 4), 'id') === [5, 1, 2, 3]);
+    $pdo->exec('UPDATE photos SET is_featured = 0, featured_sort = 0 WHERE id IN (6, 7, 8, 9)');
     $pdo->exec('UPDATE photos SET is_featured = 0, featured_sort = 0 WHERE id IN (6, 7, 8, 9)');
     check('De fixture is weer in de oorspronkelijke staat', snapshot($pdo) === $initialSnapshot);
 
@@ -571,7 +574,7 @@ try {
     }
     check('Alleen Portfolio.php leest foto\'s voor de publieke site', $publicQueries === ['Portfolio.php']);
     $portfolio = (string)file_get_contents(base_path('app/Models/Portfolio.php'));
-    check('Beide publieke fotoqueries filteren op archived_at IS NULL (homepage-uitlichting en categorie-overzicht)', substr_count($portfolio, 'p.archived_at IS NULL') === 2 && str_contains($portfolio, 'p.is_featured = 1 AND p.archived_at IS NULL') && str_contains($portfolio, 'pc.category_id = :cat AND p.archived_at IS NULL'));
+    check('Beide publieke fotoqueries filteren op archived_at IS NULL (homepageselectie en categorie-overzicht)', substr_count($portfolio, 'p.archived_at IS NULL') === 2 && str_contains($portfolio, 'pc.category_id = :cat AND p.archived_at IS NULL'));
     check('De homepage vraagt dezelfde selectiegrootte als het beheer aanneemt', str_contains((string)file_get_contents(base_path('app/Controllers/PageController.php')), 'Portfolio::selection($lang, ' . MediaAdmin::HOMEPAGE_LIMIT . ')'));
 
     $viewsClean = true;
@@ -583,7 +586,7 @@ try {
     $css = (string)file_get_contents(base_path('public/assets/css/site.css'));
     $js = (string)file_get_contents(base_path('public/assets/js/site.js'));
     check('CSS en JavaScript van de publieke site zijn niet aangeraakt', !str_contains($css, 'media-card') && !str_contains($css, 'meta-list') && !str_contains($js, 'beheer'));
-    check('Geen nieuwe migratie: nog steeds 001 tot en met 005', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql']);
+    check('Geen nieuwe migratie: nog steeds 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
     check('De testlus van dev.sh bevat deze test', str_contains((string)file_get_contents(base_path('scripts/dev.sh')), 'media media-admin;'));
 } catch (Throwable $e) {
     check('Test zonder onverwachte fout (' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')', false);

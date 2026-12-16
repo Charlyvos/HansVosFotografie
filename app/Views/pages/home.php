@@ -60,7 +60,7 @@ $facts = [
             <li data-reveal style="--d: <?= number_format($i * 0.08, 2, '.', '') ?>s">
                 <a class="service-card" href="<?= e($service['url']) ?>">
                     <span class="service-card__no" aria-hidden="true"><?= sprintf('%02d', $i + 1) ?></span>
-                    <?= partial('photo', ['slot' => $service['slot'], 'label' => $service['title'], 'alt' => '', 'sizes' => '(min-width: 62em) 22vw, (min-width: 36em) 45vw, 100vw']) ?>
+                    <?= partial('photo', ['image' => $service['image'] ?? null, 'slot' => $service['slot'], 'label' => $service['title'], 'alt' => '', 'sizes' => '(min-width: 62em) 22vw, (min-width: 36em) 45vw, 100vw']) ?>
                     <h3 class="service-card__title"><?= e($service['title']) ?></h3>
                     <p class="service-card__text"><?= e($service['text']) ?></p>
                 </a>
@@ -79,6 +79,7 @@ $facts = [
             </div>
             <?= partial('button', ['href' => $portfolioUrl, 'label' => t('home.showcase.cta'), 'variant' => 'outline-dark']) ?>
         </div>
+<?php if ($selection !== []): ?>
         <ul class="bento bento--selection">
 <?php foreach ($selection as $n => $photo): ?>
 <?php $cell = $selectionLayout[$n]; ?>
@@ -93,6 +94,7 @@ $facts = [
             </li>
 <?php endforeach; ?>
         </ul>
+<?php endif; ?>
     </div>
 </section>
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Admin;
 
 use App\Core\Content;
+use App\Core\Rich;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -19,6 +20,7 @@ use Throwable;
  *   opgeslagen; de andere taal en andere pagina's blijven onaangeraakt.
  * - Alleen velden uit het schema worden opgeslagen. Onbekende velden in het formulier worden genegeerd.
  * - Waarden zijn platte tekst. De publieke templates escapen alles met e(), dus HTML wordt nooit uitgevoerd.
+ *   Uitzondering: velden in config/rich_text.php (nu twee contactteksten) worden als opgeschoonde HTML opgeslagen (field_type 'richtext').
  */
 final class PageAdmin
 {
@@ -196,6 +198,7 @@ final class PageAdmin
         $pageId = (int)$page['id'];
         $messages = self::messages($lang);
         $stored = $this->storedFields($pageId, $lang);
+        $storedTypes = $this->storedTypes($pageId, $lang);
 
         $sections = [];
         foreach ($schema['sections'] as $sectionKey => $section) {
@@ -207,6 +210,10 @@ final class PageAdmin
                 if (trim($value) === '') {
                     $default = self::dig($messages, (string)$fieldKey);
                     $value = is_string($default) ? $default : '';
+                }
+                // Een rich-textveld dat nog als gewone tekst is opgeslagen (of uit lang/*.php komt) gaat als alinea's de editor in.
+                if ((string)($definition[0] ?? 'text') === 'longtext' && Rich::isRichField((string)$fieldKey) && ($storedTypes[(string)$fieldKey] ?? '') !== 'richtext') {
+                    $value = self::plainToHtml($value);
                 }
                 $fields[] = [
                     'key' => (string)$fieldKey,
@@ -307,6 +314,20 @@ final class PageAdmin
         foreach ($schema['fields'] as $fieldKey => $definition) {
             $multiline = $definition['type'] === 'longtext';
             $max = $multiline ? self::LONGTEXT_MAX : self::TEXT_MAX;
+            if ($multiline && Rich::isRichField((string)$fieldKey)) {
+                // Opgemaakte tekst: server-side opgeschoond (alleen toegestane elementen en veilige links).
+                $raw = $posted[$fieldKey] ?? null;
+                $old['field:' . $fieldKey] = is_string($raw) ? trim($raw) : '';
+                $prepared = Rich::prepare($raw, $max);
+                if ($prepared['error'] !== null) {
+                    $errors['field:' . $fieldKey] = $prepared['error'];
+                } elseif ($prepared['html'] === '') {
+                    $errors['field:' . $fieldKey] = 'Dit veld mag niet leeg zijn.';
+                } else {
+                    $values['fields'][(string)$fieldKey] = $prepared['html'];
+                }
+                continue;
+            }
             $value = self::normalize($posted[$fieldKey] ?? null, $multiline);
             $old['field:' . $fieldKey] = $value ?? '';
             if ($value === null) {
@@ -373,14 +394,22 @@ final class PageAdmin
 
             // Velden: alleen schrijven wat echt anders is, zodat onaangeroerde velden hun oorsprong ('seed') houden.
             $stored = $this->storedFields($pageId, $lang);
+            $storedTypes = $this->storedTypes($pageId, $lang);
             $rows = $this->fieldRowExists($pageId, $lang);
             foreach ($values['fields'] as $fieldKey => $value) {
                 if (!isset($schema['fields'][$fieldKey])) {
                     continue;
                 }
                 $type = $schema['fields'][$fieldKey]['type'];
+                if ($type === 'longtext' && Rich::isRichField((string)$fieldKey)) {
+                    $type = 'richtext';
+                }
                 if (isset($rows[$fieldKey])) {
-                    if (($stored[$fieldKey] ?? '') === $value) {
+                    if (($stored[$fieldKey] ?? '') === $value && ($storedTypes[$fieldKey] ?? '') === $type) {
+                        continue;
+                    }
+                    // Een tekst die als gewone tekst is opgeslagen en in de editor niet is gewijzigd blijft gewone tekst.
+                    if ($type === 'richtext' && ($storedTypes[$fieldKey] ?? '') !== 'richtext' && $value === self::plainToHtml($stored[$fieldKey] ?? '')) {
                         continue;
                     }
                     $update = $this->pdo->prepare(
@@ -453,6 +482,32 @@ final class PageAdmin
             $out[(string)$row['field_key']] = (string)($row['field_value'] ?? '');
         }
         return $out;
+    }
+
+    /** @return array<string, string> veldsleutel => opgeslagen veldtype */
+    private function storedTypes(int $pageId, string $lang): array
+    {
+        $statement = $this->pdo->prepare('SELECT field_key, field_type FROM page_content WHERE page_id = ? AND lang = ?');
+        $statement->execute([$pageId, $lang]);
+        $out = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $out[(string)$row['field_key']] = (string)$row['field_type'];
+        }
+        return $out;
+    }
+
+    /** Gewone tekst (alinea's gescheiden door een lege regel) als HTML voor de editor: geescaped, een alinea per blok. */
+    public static function plainToHtml(string $text): string
+    {
+        $text = trim(str_replace(["\r\n", "\r"], "\n", $text));
+        if ($text === '') {
+            return '';
+        }
+        $html = '';
+        foreach (preg_split('/\n{2,}/', $text) ?: [] as $paragraph) {
+            $html .= '<p>' . str_replace("\n", '<br>', htmlspecialchars(trim($paragraph), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')) . '</p>';
+        }
+        return $html;
     }
 
     /** @return array<string, true> */

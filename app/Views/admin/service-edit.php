@@ -1,7 +1,7 @@
 <?php
 /**
  * Dienst toevoegen of bewerken.
- * Variabelen: service (null bij een nieuwe dienst), languages, names, old, errors, formError, flash.
+ * Variabelen: service (null bij een nieuwe dienst), image (ServiceAdmin::image, null bij een nieuwe dienst), languages, names, old, errors, formError, flash.
  * Bij een fout bevat old de ingevoerde waarden; anders leeg (dan geldt de waarde uit de database).
  */
 $isNew = $service === null;
@@ -33,6 +33,45 @@ $checked = static fn (string $name, bool $default): string => (array_key_exists(
     <p class="message message--error" role="alert"><?= e($formError) ?></p>
 <?php endif; ?>
 
+<?php if (!$isNew && $image !== null): ?>
+    <section class="image-slots" aria-labelledby="image-slots-title">
+        <h2 class="image-slots__title" id="image-slots-title">Foto</h2>
+        <p class="hint">De foto komt uit de mediabibliotheek en geldt voor deze dienst in alle talen. Kiezen en wissen gaat meteen en staat los van het formulier hieronder (sla tekstwijzigingen eerst op).</p>
+        <ul class="image-slots__list">
+            <li class="image-slot">
+<?php if ($image['thumb'] !== null && $image['state'] === 'active'): ?>
+                <img class="image-slot__thumb" src="<?= e($image['thumb']) ?>" alt="" loading="lazy">
+<?php elseif ($image['default'] !== null): ?>
+                <img class="image-slot__thumb image-slot__thumb--default" src="<?= e($image['default']) ?>" alt="" loading="lazy">
+<?php else: ?>
+                <span class="image-slot__thumb image-slot__thumb--none">Geen afbeelding</span>
+<?php endif; ?>
+                <div class="image-slot__body">
+<?php if ($image['state'] === 'active'): ?>
+                    <p class="image-slot__status">Gekozen foto: <strong><?= e($image['name']) ?></strong></p>
+<?php elseif ($image['state'] === 'archived'): ?>
+                    <p class="image-slot__status image-slot__status--warn">De gekoppelde foto <strong><?= e($image['name']) ?></strong> is gearchiveerd. De website toont nu de standaardafbeelding. Kies een andere foto of zet de foto terug in de media.</p>
+<?php elseif ($image['state'] === 'missing'): ?>
+                    <p class="image-slot__status image-slot__status--warn">De gekoppelde foto bestaat niet meer. De website toont nu de standaardafbeelding.</p>
+<?php else: ?>
+                    <p class="image-slot__status">Geen foto gekoppeld.<?= $image['default'] !== null ? ' De standaardafbeelding wordt getoond (hierboven).' : ' De website toont een placeholder.' ?></p>
+<?php endif; ?>
+                    <div class="image-slot__actions">
+                        <a class="btn btn--small" href="<?= e($action) ?>afbeelding/"><?= $image['state'] === 'none' ? 'Foto kiezen' : 'Andere foto kiezen' ?></a>
+<?php if ($image['state'] !== 'none'): ?>
+                        <form method="post" action="<?= e($action) ?>afbeelding/" class="inline-form">
+                            <?= \App\Core\Csrf::field() ?>
+                            <input type="hidden" name="action" value="clear">
+                            <button class="btn btn--small btn--ghost" type="submit">Koppeling wissen</button>
+                        </form>
+<?php endif; ?>
+                    </div>
+                </div>
+            </li>
+        </ul>
+    </section>
+
+<?php endif; ?>
     <form method="post" action="<?= e($action) ?>" class="editor" novalidate>
         <?= \App\Core\Csrf::field() ?>
 
@@ -88,11 +127,13 @@ $checked = static fn (string $name, bool $default): string => (array_key_exists(
             <p class="hint">De volgorde bepaalt u in het <a href="/beheer/diensten/">overzicht</a>. Een uitgelichte dienst verschijnt alleen als hij ook gepubliceerd is.</p>
         </fieldset>
 
+<?php if ($isNew): ?>
         <fieldset>
             <legend>Afbeelding</legend>
-            <p class="hint">Een afbeelding koppelen kan zodra de mediabibliotheek beschikbaar is. Tot die tijd toont de website de bestaande beeldplek.</p>
+            <p class="hint">Sla de dienst eerst op. Daarna kunt u hier een foto uit de mediabibliotheek kiezen.</p>
         </fieldset>
 
+<?php endif; ?>
         <div class="actions">
             <button class="btn" type="submit"><?= $isNew ? 'Dienst toevoegen' : 'Opslaan' ?></button>
             <a class="link-button" href="/beheer/diensten/">Annuleren</a>

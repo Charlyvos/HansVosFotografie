@@ -5,6 +5,7 @@ namespace App\Admin;
 
 use App\Core\MediaStorage;
 use App\Core\PhotoImporter;
+use App\Core\HomePhotos;
 use App\Models\Portfolio;
 use PDO;
 use PDOStatement;
@@ -20,7 +21,7 @@ use PDOStatement;
  *   is een lijst met vraagtekens voor een IN (...) met een vast aantal id's. Standaard-SQL, dus SQLite en MySQL:
  *   geen GROUP BY (ONLY_FULL_GROUP_BY) en LIKE met ESCAPE '!' (een backslash werkt niet op beide).
  * - Ontbrekende metadata (NULL bij foto's van voor migratie 005) wordt als 'niet vastgelegd' getoond, nooit als fout.
- * - Gebruik: alleen wat aantoonbaar in de applicatie wordt gebruikt (categorieen, uitlichting, homepage-terugval).
+ * - Gebruik: alleen wat aantoonbaar in de applicatie wordt gebruikt (categorieen en de gekozen homepagefoto's).
  */
 final class MediaAdmin
 {
@@ -48,7 +49,6 @@ final class MediaAdmin
     private string $mediaDir;
 
     /** @var array<int, true>|null */
-    private ?array $homepage = null;
 
     /** @param list<string> $languages */
     public function __construct(private PDO $pdo, private array $languages = ['nl', 'en'], ?string $mediaDir = null)
@@ -241,29 +241,29 @@ final class MediaAdmin
     }
 
     /**
-     * Gebruik van een foto, alleen voor wat de applicatie aantoonbaar gebruikt: categorieen (portfolio),
-     * expliciete uitlichting en de homepage-selectie (inclusief de automatische terugval).
-     * homepage is een van: explicit, fallback, featured_outside, none, archived.
+     * Gebruik van een foto, alleen voor wat de applicatie aantoonbaar gebruikt: categorieen (portfolio) en de vier
+     * handmatig gekozen homepagefoto's (App\Core\HomePhotos).
+     * homepage is een van: position (staat op positie homepagePosition), archived_position (gekozen, maar gearchiveerd:
+     * niet zichtbaar), none.
      *
      * @param array<string, mixed> $photo resultaat van find()
-     * @return array{categories: list<array{id: int, title: string, visible: bool}>, featured: bool, featuredSort: int, homepage: string}
+     * @return array{categories: list<array{id: int, title: string, visible: bool}>, homepage: string, homepagePosition: int|null}
      */
     public function usage(array $photo): array
     {
-        $homepage = 'none';
-        if ($photo['archived']) {
-            $homepage = 'archived';
-        } elseif (isset($this->homepageIds()[$photo['id']])) {
-            $homepage = $photo['featured'] ? 'explicit' : 'fallback';
-        } elseif ($photo['featured']) {
-            $homepage = 'featured_outside';
+        $position = null;
+        foreach (HomePhotos::ids($this->pdo) as $n => $id) {
+            if ($id === $photo['id']) {
+                $position = $n;
+                break;
+            }
         }
+        $homepage = $position === null ? 'none' : ($photo['archived'] ? 'archived_position' : 'position');
 
         return [
             'categories' => $photo['categories'],
-            'featured' => $photo['featured'],
-            'featuredSort' => $photo['featuredSort'],
             'homepage' => $homepage,
+            'homepagePosition' => $position,
         ];
     }
 
@@ -274,7 +274,6 @@ final class MediaAdmin
     {
         $statement = $this->pdo->prepare('UPDATE photos SET archived_at = ? WHERE id = ? AND archived_at IS NULL');
         $statement->execute([gmdate('Y-m-d H:i:s'), $id]);
-        $this->homepage = null;
         return $statement->rowCount() > 0;
     }
 
@@ -283,7 +282,6 @@ final class MediaAdmin
     {
         $statement = $this->pdo->prepare('UPDATE photos SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL');
         $statement->execute([$id]);
-        $this->homepage = null;
         return $statement->rowCount() > 0;
     }
 
@@ -462,24 +460,5 @@ final class MediaAdmin
             }
         }
         return $out;
-    }
-
-    /**
-     * Id's van de foto's die nu in de homepage-selectie staan, bepaald met dezelfde code als de website
-     * (Portfolio::selection), zodat de uitlichting en de automatische terugval niet apart worden nagebouwd.
-     *
-     * @return array<int, true>
-     */
-    private function homepageIds(): array
-    {
-        if ($this->homepage === null) {
-            $this->homepage = [];
-            foreach (Portfolio::selection('nl', self::HOMEPAGE_LIMIT, $this->pdo) as $photo) {
-                if (is_int($photo['id'] ?? null)) {
-                    $this->homepage[$photo['id']] = true;
-                }
-            }
-        }
-        return $this->homepage;
     }
 }

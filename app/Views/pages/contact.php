@@ -12,7 +12,7 @@ $hasDetails = $details['email'] !== '' || $details['phone'] !== '' || $details['
 <section class="section section--light">
     <div class="container contact-page">
         <div class="contact-page__info" data-reveal>
-            <p class="lead"><?= e(t('contact_page.intro')) ?></p>
+            <?= rich('contact_page.intro', 'lead') . "\n" ?>
 
 <?php if ($hasDetails || !empty($debug)): ?>
             <h2 class="columns__title"><?= e(t('contact_page.details_title')) ?></h2>
@@ -34,7 +34,7 @@ $hasDetails = $details['email'] !== '' || $details['phone'] !== '' || $details['
 <?php endif; ?>
 
             <h2 class="columns__title"><?= e(t('contact_page.area_title')) ?></h2>
-            <p class="section__text"><?= e(t('contact_page.area_text')) ?></p>
+            <?= rich('contact_page.area_text', 'section__text') . "\n" ?>
 
 <?php if ($social !== []): ?>
             <h2 class="columns__title"><?= e(t('contact_page.social_title')) ?></h2>

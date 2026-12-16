@@ -557,7 +557,7 @@ try {
         $portable = $portable && !str_contains($source['PageImageAdmin'], $needle) && !str_contains($source['PageImages'], $needle);
     }
     check('Alleen standaard-SQL (SQLite en MySQL)', $portable);
-    check('Geen nieuwe migratie: nog steeds 001 tot en met 005', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql']);
+    check('Geen nieuwe migratie: nog steeds 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
     $noUpload = true;
     foreach (['app/Admin/PageImageAdmin.php', 'app/Core/PageImages.php', 'app/Views/admin/page-image.php', 'app/Views/admin/page-edit.php'] as $file) {
         $contents = (string)file_get_contents(base_path($file));

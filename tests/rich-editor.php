@@ -150,14 +150,14 @@ try {
     // ------------------------------------------------------------ configuratie en profielen
     echo "\nConfiguratie en profielen\n";
     Rich::useFields(null);
-    check('config/rich_text.php is leeg: geen enkel veld is rich text', Rich::fields() === [] && Rich::profile('about.intro_1') === null && !Rich::isRichField('about.intro_1') && str_contains((string)file_get_contents(base_path('config/rich_text.php')), "'fields' => [],"));
+    check('config/rich_text.php bevat sinds ronde 2 alleen de twee contactteksten (profiel L)', array_keys(Rich::fields()) === ['contact_page.intro', 'contact_page.area_text'] && Rich::profile('contact_page.intro') === 'L' && Rich::profile('about.intro_1') === null && !Rich::isRichField('about.intro_1'));
     Rich::useFields(['about.intro_1', 'about.style_text']);
     check('Een gewone lijst met sleutels werkt nog (milestone 1) en krijgt het beperkte profiel L', Rich::isRichField('about.intro_1') && Rich::profile('about.intro_1') === 'L' && Rich::profile('about.style_text') === 'L' && array_keys(Rich::fields()) === ['about.intro_1', 'about.style_text']);
     Rich::useFields(['about.intro_1' => 'L', 'about.style_text' => 'V', 'about.drone_text' => 'X', 'about.area_text' => 5, '' => 'V', 7 => '']);
     check('Een map sleutel => profiel stelt L of V per veld in; een ongeldig profiel wordt L; lege of onbruikbare sleutels vervallen', Rich::profile('about.intro_1') === 'L' && Rich::profile('about.style_text') === 'V' && Rich::profile('about.drone_text') === 'L' && Rich::profile('about.area_text') === 'L' && count(Rich::fields()) === 4 && Rich::profile('onbekend') === null);
     check('De twee profielen zijn vastgelegd', Rich::PROFILES === ['L', 'V'] && Rich::DEFAULT_PROFILE === 'L');
     Rich::useFields(null);
-    check('Terug naar het configuratiebestand (leeg)', Rich::fields() === []);
+    check('Terug naar het configuratiebestand (de twee contactteksten)', array_keys(Rich::fields()) === ['contact_page.intro', 'contact_page.area_text']);
 
     // ------------------------------------------------------------ pagina-editor zonder rich-textvelden
     echo "\nPagina-editor zonder rich-textvelden (de situatie van milestone 2.1)\n";
@@ -166,6 +166,9 @@ try {
     $plainOk = true;
     $detail = '';
     foreach (array_keys($schema) as $page) {
+        if ($page === 'contact') {
+            continue; // sinds ronde 2 heeft de contactpagina twee rich-textvelden (getest in tests/ronde2.php)
+        }
         foreach (['nl', 'en'] as $lang) {
             $r = $ctl->handle('GET', '/beheer/paginas/' . $page . '/' . $lang . '/', [], []);
             $html = (string)$r['body'];
@@ -180,7 +183,7 @@ try {
             }
         }
     }
-    check('Alle 14 pagina-editors: geen data-rich, geen waarschuwing, geen script, strikte CSP, lange velden ongewijzigd (maxlength 4000)' . ($detail !== '' ? ' (mis:' . $detail . ')' : ''), $plainOk);
+    check('Alle pagina-editors behalve Contact: geen data-rich, geen waarschuwing, geen script, strikte CSP, lange velden ongewijzigd (maxlength 4000)' . ($detail !== '' ? ' (mis:' . $detail . ')' : ''), $plainOk);
 
     // ------------------------------------------------------------ pagina-editor met actief gemaakte velden
     echo "\nPagina-editor met velden die in het geheugen rich zijn gemaakt\n";
@@ -193,7 +196,7 @@ try {
         $textareas[$match[1]] = $match[0];
     }
     check('Een longtext-veld in de lijst krijgt data-rich met zijn profiel en data-rich-max, met dezelfde id en name', isset($textareas['about.intro_1']) && str_contains($textareas['about.intro_1'], 'id="f-field-about-intro_1"') && str_contains($textareas['about.intro_1'], 'data-rich="L"') && str_contains($textareas['about.intro_1'], 'data-rich-max="4000"') && str_contains($textareas['about.style_text'], 'data-rich="V"'));
-    check('Het rich-veld heeft geen maxlength (dat telt HTML-tekens), het veld blijft verplicht en toont de server-waarde', !str_contains($textareas['about.intro_1'], 'maxlength') && str_contains($textareas['about.intro_1'], ' required') && str_contains($html, '>' . htmlspecialchars((string)(require base_path('lang/nl.php'))['about']['intro_1'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>'));
+    check('Het rich-veld heeft geen maxlength (dat telt HTML-tekens), het veld blijft verplicht en toont de server-waarde', !str_contains($textareas['about.intro_1'], 'maxlength') && str_contains($textareas['about.intro_1'], ' required') && str_contains($html, '>' . htmlspecialchars(\App\Admin\PageAdmin::plainToHtml((string)(require base_path('lang/nl.php'))['about']['intro_1']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</textarea>'));
     check('Zonder JavaScript staat er bij elk rich-veld een duidelijke waarschuwing dat het ruwe HTML is', substr_count($html, 'class="hint rich-nojs"') === 2 && str_contains($html, 'id="f-field-about-intro_1-nojs"') && str_contains($html, 'ziet u hier de ruwe HTML-code'));
     check('Andere lange velden en korte tekstvelden blijven onveranderd, ook een tekstveld in de lijst (alleen longtext kan rich zijn)', isset($textareas['about.intro_2']) && !str_contains($textareas['about.intro_2'], 'data-rich') && str_contains($textareas['about.intro_2'], 'maxlength="4000"') && !str_contains($html, 'name="f[about.style_title]" type="text" maxlength="255" value="' . 'x') && preg_match('#<input id="f-field-about-style_title" name="f\[about.style_title\]" type="text" maxlength="255"#', $html) === 1);
     check('Het script wordt geladen met src en defer, zonder inline script of inline stijl', preg_match('#<script src="/assets/js/admin-rich\.js\?v=\d+" defer></script>#', $html) === 1 && substr_count($html, '<script') === 1 && !$inlineScript($html) && !str_contains($html, 'onclick') && !str_contains($html, 'style="'));
@@ -243,8 +246,8 @@ try {
     $stored = (string)$pdo->query("SELECT field_value FROM page_content WHERE field_key = 'about.style_text' AND lang = 'nl'")->fetchColumn();
     $type = (string)$pdo->query("SELECT field_type FROM page_content WHERE field_key = 'about.style_text' AND lang = 'nl'")->fetchColumn();
     $public = (new PageController($router))->show('about', 'nl');
-    check('Milestone 2.1 verandert het opslaan niet: HTML in een veld wordt als gewone tekst bewaard (type longtext, nooit richtext) en blijft geescaped', $r['status'] === 303 && $type === 'longtext' && $stored !== '' && (int)$pdo->query("SELECT COUNT(*) FROM page_content WHERE field_type = 'richtext'")->fetchColumn() === $before && !Content::isRich('about.style_text', 'nl'));
-    check('Op de publieke pagina komt dat nooit als actieve HTML terecht', !str_contains($public, '<script>alert(1)') && !str_contains($public, '<img src=x') && !str_contains($public, '<a href="javascript') && !str_contains($public, '<p onclick') && str_contains($public, '&lt;script&gt;alert(1)&lt;/script&gt;'));
+    check('Sinds ronde 2 slaat het paginabeheer een rich-veld opgeschoond op (type richtext): geen script, geen onclick, geen javascript:-link, geen img', $r['status'] === 303 && $type === 'richtext' && $stored !== '' && !str_contains($stored, '<script') && !str_contains($stored, 'onclick') && !str_contains($stored, 'javascript:') && !str_contains($stored, '<img') && str_contains($stored, '<strong>wereld</strong>'));
+    check('Op de publieke pagina komt dat nooit als actieve HTML terecht (Over Hans gebruikt rich() niet: alles blijft geescaped)', !str_contains($public, '<script>alert(1)') && !str_contains($public, '<img src=x') && !str_contains($public, '<a href="javascript') && !str_contains($public, '<p onclick'));
     Rich::useFields(null);
     $sanitized = [];
     foreach ([
@@ -277,13 +280,17 @@ try {
     foreach (array_merge(glob(base_path('app/Views/pages/*.php')) ?: [], glob(base_path('app/Views/partials/*.php')) ?: []) as $file) {
         $pageViews .= (string)file_get_contents($file);
     }
-    check('Geen publieke template of partial gebruikt rich() of Rich', !str_contains($pageViews, 'rich(') && !str_contains($pageViews, 'Rich::'));
+    $pageViewsNoContact = '';
+    foreach (array_merge(glob(base_path('app/Views/pages/*.php')) ?: [], glob(base_path('app/Views/partials/*.php')) ?: []) as $file) {
+        $pageViewsNoContact .= str_ends_with($file, '/pages/contact.php') ? '' : (string)file_get_contents($file);
+    }
+    check('Alleen de contactpagina gebruikt rich(); geen andere publieke template of partial', !str_contains($pageViewsNoContact, 'rich(') && !str_contains($pageViewsNoContact, 'Rich::'));
     $css = (string)file_get_contents(base_path('public/assets/css/site.css'));
     $siteJs = (string)file_get_contents(base_path('public/assets/js/site.js'));
-    check('Geen publieke .rich-vormgeving en site.js is niet aangeraakt', !preg_match('/\.rich\b/', $css) && !str_contains($siteJs, 'rich') && !str_contains($siteJs, 'beheer'));
-    check('Geen aanpassing aan PageAdmin, ServiceAdmin, Services, ContentSeeder en de schema\'s: ze kennen Rich niet', !str_contains((string)file_get_contents(base_path('app/Admin/PageAdmin.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Admin/ServiceAdmin.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Models/Services.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Core/ContentSeeder.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('config/page_types.php')), 'richtext'));
-    check('Geen migratie 006: nog steeds 001 tot en met 005, dienstenvertalingen zonder formaatkolom', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql'] && !in_array('body_format', array_column($pdo->query('PRAGMA table_info(page_item_translations)')->fetchAll(), 'name'), true));
-    check('Geen rijen met richtext en geen enkel veld rich: de database bevat na deze test geen rich-textwaarden', scalar($pdo, "SELECT COUNT(*) FROM page_content WHERE field_type = 'richtext'") === 0);
+    check('Er is publieke .rich-vormgeving (ronde 2) en site.js is niet aangeraakt', (bool)preg_match('/\.rich\b/', $css) && !str_contains($siteJs, 'rich') && !str_contains($siteJs, 'beheer'));
+    check('Alleen PageAdmin kent Rich (ronde 2); ServiceAdmin, Services, ContentSeeder en de schema\'s niet', str_contains((string)file_get_contents(base_path('app/Admin/PageAdmin.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Admin/ServiceAdmin.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Models/Services.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Core/ContentSeeder.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('config/page_types.php')), 'richtext'));
+    check('Geen migratie 006: nog steeds 001 tot en met 006, dienstenvertalingen zonder formaatkolom', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql'] && !in_array('body_format', array_column($pdo->query('PRAGMA table_info(page_item_translations)')->fetchAll(), 'name'), true));
+    check('Alleen het ene veld dat deze test zelf rich opsloeg heeft type richtext', scalar($pdo, "SELECT COUNT(*) FROM page_content WHERE field_type = 'richtext' AND field_key <> 'about.style_text'") === 0);
     check('De testlus van dev.sh bevat deze test en de bestaande reeks', str_contains((string)file_get_contents(base_path('scripts/dev.sh')), 'rich-text rich-editor media-ux') && str_contains((string)file_get_contents(base_path('scripts/dev.sh')), 'media media-admin;'));
     check('De optionele gedragstest voor het script bestaat', is_file(base_path('tests/js/admin-rich.test.js')));
     check('Geen package.json of composer.json, geen node_modules in het project', !is_file(base_path('package.json')) && !is_file(base_path('composer.json')) && !is_dir(base_path('node_modules')) && !is_dir(base_path('tests/js/node_modules')));

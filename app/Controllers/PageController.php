@@ -5,14 +5,17 @@ namespace App\Controllers;
 
 use App\Core\Bento;
 use App\Core\Config;
+use App\Core\ContactDetails;
 use App\Core\Content;
 use App\Core\Lang;
 use App\Core\PageImages;
 use App\Core\Router;
 use App\Core\Security;
 use App\Core\Slots;
+use App\Core\Social;
 use App\Core\View;
 use App\Models\PlaceholderContent;
+use App\Models\Records;
 use App\Models\Portfolio;
 
 /** Bouwt de vaste pagina's op: de gegevens per pagina en de bijbehorende template. */
@@ -67,6 +70,7 @@ final class PageController
             : ($routeKey === 'home' ? $siteName : t('nav.' . $routeKey) . ' | ' . $siteName);
         $data['routeKey'] = $routeKey;
         $data['bodyClass'] = 'page-' . $routeKey;
+        $data['scripts'] = $routeKey === 'portfolio' ? ['lightbox.js'] : [];
 
         // Metadata
         $origin = site_origin();
@@ -104,7 +108,7 @@ final class PageController
             'home' => $this->homeData($lang),
             'portfolio' => $this->portfolioData($lang),
             'services' => ['services' => $this->services($lang)],
-            'about' => ['publications' => PlaceholderContent::publications()],
+            'about' => ['publications' => Records::grouped($lang)],
             'prints' => ['videos' => PlaceholderContent::videos()],
             'contact' => ['details' => $this->contactDetails(), 'social' => $this->socialLinks()],
             default => [],
@@ -190,29 +194,16 @@ final class PageController
         return $services;
     }
 
-    /** @return array{email: string, phone: string, address: list<string>} */
+    /** @return array{email: string, phone: string, address: list<string>} uit het CMS, anders uit de configuratie */
     private function contactDetails(): array
     {
-        $email = (string)Config::get('contact.email', '');
-        $address = array_values(array_filter(array_map('trim', explode('|', (string)Config::get('contact.address', '')))));
-        return [
-            'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : '',
-            'phone' => trim((string)Config::get('contact.phone', '')),
-            'address' => $address,
-        ];
+        return ContactDetails::current();
     }
 
-    /** @return list<array{key: string, name: string, url: string}> */
+    /** @return list<array{key: string, name: string, url: string}> alleen de daadwerkelijk ingevulde links (CMS, anders configuratie) */
     private function socialLinks(): array
     {
-        $links = [];
-        foreach (['youtube' => 'YouTube', 'instagram' => 'Instagram', 'linkedin' => 'LinkedIn'] as $key => $name) {
-            $url = (string)Config::get('social.' . $key, '');
-            if (str_starts_with($url, 'https://')) {
-                $links[] = ['key' => $key, 'name' => $name, 'url' => $url];
-            }
-        }
-        return $links;
+        return Social::links();
     }
 
     /** @return array<string, mixed> */

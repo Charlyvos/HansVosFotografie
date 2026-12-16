@@ -44,7 +44,11 @@ final class Services
      * De diensten die publiek zichtbaar zijn in deze taal, op volgorde van het CMS.
      * Een dienst zonder titel of anker in deze taal wordt overgeslagen (de rest blijft staan).
      *
-     * @return list<array{key: string, slug: string, title: string, text: string, featured: bool, aliases: list<string>}>
+     * 'image' is de foto uit de mediabibliotheek die in het CMS aan de dienst is gekoppeld (page_items.media_id, dus voor
+     * alle talen gelijk), in dezelfde vorm als een portfoliofoto. Null als er geen is, de foto gearchiveerd is of geen
+     * bruikbare formaten heeft: dan toont de website de standaardafbeelding of placeholder.
+     *
+     * @return list<array{key: string, slug: string, title: string, text: string, featured: bool, aliases: list<string>, image: array{src: string, srcset: string, width: int|null, height: int|null}|null}>
      */
     public static function published(string $lang): array
     {
@@ -55,7 +59,7 @@ final class Services
         try {
             $pdo = Content::pdo();
             $statement = $pdo->prepare(
-                'SELECT i.id, i.item_key, i.is_featured, t.slug, t.title, t.body '
+                'SELECT i.id, i.item_key, i.is_featured, i.media_id, t.slug, t.title, t.body '
                 . 'FROM page_items i '
                 . 'JOIN pages p ON p.id = i.page_id '
                 . 'LEFT JOIN page_item_translations t ON t.item_id = i.id AND t.lang = ? '
@@ -75,6 +79,9 @@ final class Services
             return [];
         }
 
+        // De foto's van de diensten (een query, via Portfolio: de enige plek die foto's voor de publieke site leest).
+        $images = Portfolio::images(array_map(static fn(array $row): int => (int)($row['media_id'] ?? 0), $rows), Content::pdo());
+
         $list = [];
         foreach ($rows as $row) {
             $slug = trim((string)($row['slug'] ?? ''));
@@ -88,6 +95,7 @@ final class Services
                 'title' => (string)$row['title'],
                 'text' => (string)($row['body'] ?? ''),
                 'featured' => (int)$row['is_featured'] === 1,
+                'image' => $images[(int)($row['media_id'] ?? 0)] ?? null,
                 'aliases' => array_values(array_filter(
                     $aliases[(int)$row['id']] ?? [],
                     static fn(string $alias): bool => $alias !== $slug

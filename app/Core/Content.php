@@ -46,6 +46,7 @@ final class Content
         self::$values = [];
         self::$rich = [];
         PageImages::reset();
+        Social::reset();
     }
 
     /**

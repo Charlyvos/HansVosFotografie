@@ -58,24 +58,15 @@ $action = $archived ? 'restore' : 'archive';
 <?php endif; ?>
 
             <h3>Homepage</h3>
-<?php if ($usage['homepage'] === 'explicit'): ?>
-            <p>Expliciet uitgelicht op de homepage (volgorde <?= (int)$usage['featuredSort'] ?>).</p>
-<?php elseif ($usage['homepage'] === 'fallback'): ?>
-            <p>Onderdeel van de automatische terugvalselectie van de homepage: de homepage kiest de eerste actieve foto van een categorie. Deze foto is niet expliciet uitgelicht.</p>
-<?php elseif ($usage['homepage'] === 'featured_outside'): ?>
-            <p>Expliciet uitgelicht (volgorde <?= (int)$usage['featuredSort'] ?>), maar staat nu niet in de homepage-selectie van <?= (int)\App\Admin\MediaAdmin::HOMEPAGE_LIMIT ?> foto's.</p>
-<?php elseif ($usage['homepage'] === 'archived'): ?>
-<?php if ($usage['featured']): ?>
-            <p>Expliciet uitgelicht (volgorde <?= (int)$usage['featuredSort'] ?>). Die instelling blijft bewaard en werkt weer zodra de foto is teruggezet.</p>
+<?php if ($usage['homepage'] === 'position'): ?>
+            <p>Gekozen als homepagefoto op positie <?= (int)$usage['homepagePosition'] ?>. <a href="/beheer/homepage/">Homepage-foto's beheren</a></p>
+<?php elseif ($usage['homepage'] === 'archived_position'): ?>
+            <p>Gekozen als homepagefoto op positie <?= (int)$usage['homepagePosition'] ?>, maar gearchiveerd: de foto staat niet op de homepage en de positie wordt overgeslagen. Na terugzetten staat hij daar weer. <a href="/beheer/homepage/">Homepage-foto's beheren</a></p>
 <?php else: ?>
-            <p>Niet expliciet uitgelicht.</p>
-<?php endif; ?>
-            <p>Een gearchiveerde foto staat niet op de homepage. Archiveren kan de automatische terugvalselectie beïnvloeden: de homepage kiest dan de volgende actieve foto. Er wordt niet bijgehouden of deze foto eerder in die terugval stond.</p>
-<?php else: ?>
-            <p>Niet op de homepage.</p>
+            <p>Niet op de homepage. <a href="/beheer/homepage/">Homepage-foto's beheren</a></p>
 <?php endif; ?>
 
-            <p class="hint">Andere koppelingen (projecten, pagina's, diensten of SEO-afbeeldingen) worden in de huidige applicatie niet gebruikt en worden daarom niet getoond.</p>
+            <p class="hint">Andere koppelingen (projecten of SEO-afbeeldingen) worden in de huidige applicatie niet gebruikt en worden daarom niet getoond.</p>
 
             <h2>Bestanden</h2>
 <?php if ($photo['files'] === []): ?>
@@ -100,11 +91,31 @@ $action = $archived ? 'restore' : 'archive';
             </div>
 <?php endif; ?>
 
+            <h2>Categorieën van deze foto</h2>
+<?php if ($assignable === []): ?>
+            <p>Er zijn nog geen categorieën. <a href="/beheer/categorieen/nieuw/">Categorie toevoegen</a></p>
+<?php else: ?>
+            <p class="hint">Vink de categorieën aan waarin deze foto op de portfoliopagina staat. Er wordt niets verwijderd; alleen de koppeling verandert. Koppelingen met verborgen categorieën blijven zoals ze zijn.</p>
+            <form method="post" action="/beheer/media/<?= (int)$photo['id'] ?>/categorieen/" class="editor">
+                <?= \App\Core\Csrf::field() ?>
+                <fieldset>
+                    <legend>Categorieën</legend>
+<?php foreach ($assignable as $option): ?>
+                    <label class="check" for="cat-<?= (int)$option['id'] ?>">
+                        <input id="cat-<?= (int)$option['id'] ?>" type="checkbox" name="categorie[]" value="<?= (int)$option['id'] ?>"<?= in_array($option['id'], $linked, true) ? ' checked' : '' ?>>
+                        <?= e($option['title']) ?>
+                    </label>
+<?php endforeach; ?>
+                </fieldset>
+                <div class="actions"><button class="btn btn--small" type="submit">Categorieën opslaan</button></div>
+            </form>
+<?php endif; ?>
+
             <h2>Archiveren</h2>
 <?php if ($archived): ?>
-            <p>Terugzetten maakt de foto weer zichtbaar volgens de gewone selectie van de website. Er verandert verder niets.</p>
+            <p>Terugzetten maakt de foto weer zichtbaar. Er verandert verder niets.</p>
 <?php else: ?>
-            <p>Archiveren verbergt de foto op de website (portfolio en homepage). Bestanden, categorieën en uitlichting blijven ongewijzigd en de foto kan altijd worden teruggezet.</p>
+            <p>Archiveren verbergt de foto op de website (portfolio en homepage). Bestanden, categorieën en homepagekeuze blijven ongewijzigd en de foto kan altijd worden teruggezet.</p>
 <?php endif; ?>
             <form method="post" action="/beheer/media/<?= (int)$photo['id'] ?>/actie/" class="inline-form">
                 <?= \App\Core\Csrf::field() ?>

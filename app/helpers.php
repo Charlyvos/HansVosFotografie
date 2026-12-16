@@ -67,7 +67,6 @@ function icon(string $name): string
         'cap' => '<path d="M2 9l10-5 10 5-10 5zM6 11v5c0 1.5 3 3 6 3s6-1.5 6-3v-5"/>',
         'youtube' => '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/>',
         'instagram' => '<rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="17" cy="7" r=".6"/>',
-        'linkedin' => '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 11v5M8 8v.01M12 16v-5m0 2.5c0-1.5 1-2.5 2.2-2.5S16 12 16 13.5V16"/>',
     ];
     $inner = $paths[$name] ?? '';
     return '<svg class="icon icon--' . e($name) . '" viewBox="0 0 24 24" width="1em" height="1em" fill="none" '
@@ -92,4 +91,25 @@ function todo(string $note = ''): string
 function rich(string $key, string $class = ''): string
 {
     return \App\Core\Rich::render($key, $class);
+}
+
+/**
+ * De grootste beschikbare afbeeldingsvariant uit het resultaat van Portfolio::image() (voor de lightbox). Nooit het origineel:
+ * alleen de geoptimaliseerde formaten uit srcset. Null als er geen bruikbare variant is.
+ *
+ * @param array<string, mixed>|null $image
+ * @return array{src: string, srcset: string, width: int}|null
+ */
+function image_largest(?array $image): ?array
+{
+    if ($image === null || empty($image['srcset'])) {
+        return null;
+    }
+    $best = null;
+    foreach (explode(',', (string)$image['srcset']) as $candidate) {
+        if (preg_match('/^\s*(\S+)\s+(\d+)w\s*$/', $candidate, $m) === 1 && ($best === null || (int)$m[2] > $best['width'])) {
+            $best = ['src' => $m[1], 'width' => (int)$m[2]];
+        }
+    }
+    return $best === null ? null : ['src' => $best['src'], 'srcset' => (string)$image['srcset'], 'width' => $best['width']];
 }

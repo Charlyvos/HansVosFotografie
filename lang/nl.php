@@ -92,6 +92,14 @@ return [
         'categories' => 'Categorieën',
         'empty' => 'Foto\'s in deze categorie volgen binnenkort.',
         'hero_ph' => 'Headerfoto',
+        'lightbox' => [
+            'open' => 'Vergroot foto: %s',
+            'dialog' => 'Grote weergave van de foto',
+            'close' => 'Sluiten',
+            'prev' => 'Vorige foto',
+            'next' => 'Volgende foto',
+            'counter' => 'Foto {n} van {total}',
+        ],
     ],
 
     'about' => [

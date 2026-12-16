@@ -236,8 +236,11 @@ try {
     $image = $dbTabs[0]['photos'][0]['image'];
     check('Foto\'s hebben een srcset met formaten', is_array($image) && str_contains($image['srcset'], '640w') && str_contains($image['srcset'], '1280w') && str_starts_with($image['src'], '/media/photos/'));
     check('Afmetingen bepalen de liggende of staande indeling', $dbTabs[0]['photos'][0]['orientation'] === 'landscape');
+    // Ronde 2: de homepage toont alleen de handmatig gekozen foto's (settings home.photo.N), op volgorde van de positie.
+    check('Zonder keuze toont de homepage geen foto\'s (geen automatische selectie meer)', Portfolio::selection('nl', 4, $db2) === []);
+    $db2->exec("INSERT INTO settings (setting_key, setting_value) VALUES ('home.photo.1', '2'), ('home.photo.3', '1')");
     $selection = Portfolio::selection('nl', 4, $db2);
-    check('Homepage-selectie begint met de uitgelichte foto', count($selection) === 4 && $selection[0]['title'] === 'Foto 2');
+    check('Homepage-selectie volgt de gekozen posities (een lege positie wordt overgeslagen)', count($selection) === 2 && $selection[0]['title'] === 'Foto 2' && $selection[1]['title'] === 'Foto 1');
 
     // Staande foto: de beeldverhouding komt uit de afmetingen, zodat het masonry-raster niet bijsnijdt
     $portrait = $db2->prepare('INSERT INTO photos (file_key, width, height, variants, photo_year) VALUES (?, 800, 1200, ?, 2021)');
@@ -440,7 +443,7 @@ try {
     check('Homepage: diensten verwijzen naar de dienstenpagina', str_contains($homeServices, 'href="/diensten/"') && str_contains($homeServices, 'href="/diensten/#architectuurfotografie"') && str_contains($pages->show('home', 'en'), 'href="/en/services/#architectural-photography"'));
     $homeSelection = $between($home, 'selectie', 'contact');
     preg_match_all('/--w: (\d+)/', $homeSelection, $widths);
-    check('Homepage: portfolioselectie met verschillende beeldformaten', substr_count($homeSelection, 'class="bento__item') === 4 && count(array_unique($widths[1])) >= 2 && str_contains($homeSelection, 'is-feature') && !str_contains($homeSelection, 'class="tile"'));
+    check('Homepage: zonder gekozen foto\'s geen tegels en geen placeholders, de link naar het portfolio blijft', substr_count($homeSelection, 'class="bento__item') === 0 && !str_contains($homeSelection, 'class="tile"') && !str_contains($homeSelection, 'Placeholder') && str_contains($homeSelection, 'href="/portfolio/"'));
     check('Homepage-tegels verwijzen naar de tabs van het portfolio', str_contains($home, 'href="/portfolio/#luchtfotografie"') && str_contains($pages->show('home', 'en'), 'href="/en/portfolio/#aerial-photography"'));
     check('Homepage-formulier verstuurt naar de contactpagina', str_contains($home, 'action="/contact/"'));
 
@@ -573,7 +576,7 @@ try {
     echo "\nDatabase\n";
     $pdo = Database::connect(['driver' => 'sqlite', 'sqlite' => ['path' => $work . '/schema.sqlite']]);
     $migrator = new Migrator($pdo, 'sqlite', base_path('database/migrations'));
-    check('Migraties 001 tot en met 005 worden uitgevoerd', $migrator->migrate() === ['001_initial', '002_cms_foundation', '003_page_content', '004_services_management', '005_media_library']);
+    check('Migraties 001 tot en met 006 worden uitgevoerd', $migrator->migrate() === ['001_initial', '002_cms_foundation', '003_page_content', '004_services_management', '005_media_library', '006_records']);
     check('Tweede keer uitvoeren doet niets', $migrator->migrate() === []);
 
     $tables = $pdo->query("SELECT name FROM sqlite_master WHERE type = 'table'")->fetchAll(PDO::FETCH_COLUMN);

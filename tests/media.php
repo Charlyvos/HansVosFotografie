@@ -120,8 +120,8 @@ try {
     $keysBefore = $old->query('SELECT file_key FROM photos ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
 
     $migrator = new Migrator($old, 'sqlite', base_path('database/migrations'));
-    check('Alleen migratie 005 moet nog draaien', array_keys($migrator->pending()) === ['005_media_library']);
-    check('Migratie 005 wordt uitgevoerd', $migrator->migrate() === ['005_media_library']);
+    check('Alleen migratie 005 en 006 moeten nog draaien', array_keys($migrator->pending()) === ['005_media_library', '006_records']);
+    check('Migratie 005 en 006 worden uitgevoerd', $migrator->migrate() === ['005_media_library', '006_records']);
     check('Tweede keer uitvoeren doet niets', $migrator->migrate() === [] && $migrator->pending() === []);
 
     $columns = array_column($old->query('PRAGMA table_info(photos)')->fetchAll(), 'name');

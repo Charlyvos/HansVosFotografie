@@ -1,9 +1,9 @@
 <?php
 /** Footer. Variabelen: navTree, switch, homeUrl, debug. */
 $socialItems = [];
-foreach (['youtube' => 'YouTube', 'instagram' => 'Instagram', 'linkedin' => 'LinkedIn'] as $key => $name) {
-    $url = (string)\App\Core\Config::get('social.' . $key, '');
-    if (str_starts_with($url, 'https://')) {
+foreach (\App\Core\Social::PLATFORMS as $key => $name) {
+    $url = \App\Core\Social::url($key);
+    if (\App\Core\Social::usable($url)) {
         $socialItems[] = ['key' => $key, 'name' => $name, 'url' => $url];
     } elseif (!empty($debug)) {
         // Alleen lokaal: tonen waar de icoontjes komen, zodat de opmaak te beoordelen is.

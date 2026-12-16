@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Admin;
 
 use App\Core\Content;
+use App\Core\Slots;
 use App\Models\Services;
+use DomainException;
 use PDO;
 use RuntimeException;
 use Throwable;
@@ -23,6 +25,9 @@ use Throwable;
  * - Ankers zijn uniek per taal, ook ten opzichte van de aliassen van andere diensten (dubbele krijgen -2, -3, ...).
  * - Alle SQL gebruikt prepared statements met alleen vaste tekst. Standaard-SQL, dus SQLite en MySQL.
  * - Opslaan is alles of niets (transactie). Bij een validatiefout wordt niets geschreven.
+ * - Afbeelding: een dienst heeft een foto uit de bestaande mediabibliotheek in page_items.media_id (kolom uit migratie 003,
+ *   geen databasewijziging). Die koppeling hoort bij de dienst en is dus voor alle talen gelijk en los van de teksten.
+ *   Er wordt nooit iets in photos of in de mediamap gewijzigd; wissen leegt alleen media_id.
  */
 final class ServiceAdmin
 {
@@ -106,6 +111,55 @@ final class ServiceAdmin
         }
         $service['aliases'] = $aliases;
         return $service;
+    }
+
+    /**
+     * De afbeelding van een dienst, voor de editor. state: none (geen koppeling), active, archived (gearchiveerd: de
+     * website toont de standaardafbeelding) of missing (foto bestaat niet meer: idem).
+     *
+     * @return array{state: string, mediaId: int|null, name: string, thumb: string|null, default: string|null}
+     */
+    public function image(int $id): array
+    {
+        $item = ['state' => 'none', 'mediaId' => null, 'name' => '', 'thumb' => null, 'default' => null];
+        $statement = $this->pdo->prepare(
+            'SELECT i.item_key, i.media_id, p.id AS photo_id, p.file_key, p.original_filename, p.variants, p.archived_at '
+            . 'FROM page_items i LEFT JOIN photos p ON p.id = i.media_id WHERE i.id = ?'
+        );
+        $statement->execute([$id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($row)) {
+            return $item;
+        }
+
+        $default = Slots::find('service-' . (string)$row['item_key']);
+        $item['default'] = $default !== null ? $default['src'] : null;
+        if ($row['media_id'] === null) {
+            return $item;
+        }
+
+        $item['mediaId'] = (int)$row['media_id'];
+        if ($row['photo_id'] === null) {
+            $item['state'] = 'missing';
+            return $item;
+        }
+        $original = is_string($row['original_filename'] ?? null) ? trim($row['original_filename']) : '';
+        $item['name'] = $original !== '' ? $original : (string)$row['file_key'];
+        $thumb = MediaAdmin::variant($row['variants'] ?? null, 480);
+        $item['thumb'] = $thumb !== null ? $thumb['src'] : null;
+        $item['state'] = $row['archived_at'] === null ? 'active' : 'archived';
+        return $item;
+    }
+
+    /**
+     * De actieve foto's uit de mediabibliotheek voor de kiezer (zoeken, categoriefilter en paginering van MediaAdmin).
+     *
+     * @param array<string, mixed> $get
+     * @return array{rows: list<array<string, mixed>>, total: int, page: int, pages: int, filters: array{q: string, category: int}, categories: list<array<string, mixed>>}
+     */
+    public function picker(array $get): array
+    {
+        return (new MediaAdmin($this->pdo, $this->languages))->listing(['status' => 'actief'] + $get);
     }
 
     /** Is dit een dienst (van de dienstenpagina)? */
@@ -345,6 +399,53 @@ final class ServiceAdmin
 
         Content::reset();
         return $changed;
+    }
+
+    /**
+     * Koppelt een foto uit de mediabibliotheek aan een dienst (voor alle talen). Een foto mag alleen gekozen worden als hij
+     * bestaat, niet gearchiveerd is en bruikbare formaten heeft (dezelfde controle als bij de pagina-afbeeldingen).
+     *
+     * @return bool false als dezelfde foto al gekoppeld was
+     * @throws DomainException bij een onbekende dienst of een foto die niet gekozen mag worden
+     */
+    public function setImage(int $id, int $mediaId): bool
+    {
+        if (!$this->isService($id)) {
+            throw new DomainException('Onbekende dienst.');
+        }
+        $reason = (new PageImageAdmin($this->pdo, $this->languages))->reasonNotSelectable($mediaId);
+        if ($reason !== null) {
+            throw new DomainException($reason);
+        }
+
+        $statement = $this->pdo->prepare('SELECT media_id FROM page_items WHERE id = ?');
+        $statement->execute([$id]);
+        $current = $statement->fetchColumn();
+        if ($current !== false && $current !== null && (int)$current === $mediaId) {
+            return false;
+        }
+
+        $update = $this->pdo->prepare('UPDATE page_items SET media_id = ?, updated_at = ? WHERE id = ?');
+        $update->execute([$mediaId, gmdate('Y-m-d H:i:s'), $id]);
+        Content::reset();
+        return true;
+    }
+
+    /**
+     * Wist de koppeling: de dienst valt terug op de standaardafbeelding of placeholder. De foto zelf blijft ongemoeid.
+     *
+     * @return bool false als er geen koppeling was
+     * @throws DomainException bij een onbekende dienst
+     */
+    public function clearImage(int $id): bool
+    {
+        if (!$this->isService($id)) {
+            throw new DomainException('Onbekende dienst.');
+        }
+        $update = $this->pdo->prepare('UPDATE page_items SET media_id = NULL, updated_at = ? WHERE id = ? AND media_id IS NOT NULL');
+        $update->execute([gmdate('Y-m-d H:i:s'), $id]);
+        Content::reset();
+        return $update->rowCount() > 0;
     }
 
     /** Archiveert een dienst: niet meer publiek, niets verwijderd. @return bool false als hij al gearchiveerd was */

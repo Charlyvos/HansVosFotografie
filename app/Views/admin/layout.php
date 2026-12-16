@@ -21,6 +21,9 @@
         <a href="/beheer/paginas/">Pagina's</a>
         <a href="/beheer/diensten/">Diensten</a>
         <a href="/beheer/media/">Media</a>
+        <a href="/beheer/categorieen/">Categorieën</a>
+        <a href="/beheer/homepage/">Homepage-foto's</a>
+        <a href="/beheer/lijsten/">Boeken &amp; exposities</a>
     </nav>
     <div class="admin-bar__user">
         <span><?= e($user['name']) ?></span>

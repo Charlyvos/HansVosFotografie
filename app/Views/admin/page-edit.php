@@ -2,13 +2,16 @@
 /**
  * Pagina-editor voor een pagina in een taal.
  * Variabelen: editor (zie PageAdmin::editor), old, errors, formError, flash, tabs, langName, publicUrl,
- * images (zie PageImageAdmin::forEditor; afbeeldingsposities van deze pagina in deze taal).
+ * images (zie PageImageAdmin::forEditor; afbeeldingsposities van deze pagina in deze taal),
+ * social (alleen bij Contact: SocialAdmin::current, de huidige socialmedia-links; anders null).
  * Een longtext-veld dat in config/rich_text.php staat (App\Core\Rich::profile) krijgt data-rich (profiel L of V); admin-rich.js maakt er
  * dan een editor van. Zonder JavaScript blijft de textarea staan, met een waarschuwing dat het ruwe HTML is.
  * Bij een fout bevat old de ingevoerde waarden; anders leeg (dan geldt de waarde uit de database).
  */
 $key = $editor['key'];
 $images = $images ?? [];
+$social = $social ?? null;
+$details = $details ?? null;
 $lang = $editor['lang'];
 $action = '/beheer/paginas/' . $key . '/' . $lang . '/';
 
@@ -51,6 +54,10 @@ $describe = static fn (string $name): string => isset($errors[$name])
     <p class="message message--error" role="alert"><?= e($formError) ?></p>
 <?php endif; ?>
 
+<?php if ($key === 'home'): ?>
+    <p class="hint">De vier portfoliofoto's op de homepage kiest u onder <a href="/beheer/homepage/">Homepage-foto's</a>.</p>
+<?php endif; ?>
+
 <?php if ($images !== []): ?>
     <section class="image-slots" aria-labelledby="image-slots-title">
         <h2 class="image-slots__title" id="image-slots-title">Afbeeldingen (<?= e(strtolower($langName)) ?>)</h2>
@@ -91,6 +98,47 @@ $describe = static fn (string $name): string => isset($errors[$name])
             </li>
 <?php endforeach; ?>
         </ul>
+    </section>
+<?php endif; ?>
+
+<?php if (($details ?? null) !== null): ?>
+    <section class="image-slots" aria-labelledby="contact-title">
+        <h2 class="image-slots__title" id="contact-title">Contactgegevens</h2>
+        <p class="hint">Deze gegevens gelden voor alle talen en staan op de contactpagina. Een leeg veld betekent: dit gegeven staat niet op de website. Alleen platte tekst; elke regel van het adres op een eigen regel. Opslaan gaat los van het tekstformulier hieronder (sla tekstwijzigingen eerst op).</p>
+        <form method="post" action="<?= e($action) ?>gegevens/" class="editor" novalidate>
+            <?= \App\Core\Csrf::field() ?>
+            <label for="<?= e($domId('contact:email')) ?>">E-mailadres</label>
+            <input id="<?= e($domId('contact:email')) ?>" name="contact[email]" type="email" maxlength="<?= (int)\App\Core\ContactDetails::EMAIL_MAX ?>" value="<?= e($value('contact:email', $details['email'] ?? '')) ?>"<?= $describe('contact:email') ?>>
+            <?= $error('contact:email') ?>
+            <label for="<?= e($domId('contact:phone')) ?>">Telefoonnummer</label>
+            <input id="<?= e($domId('contact:phone')) ?>" name="contact[phone]" type="tel" maxlength="<?= (int)\App\Core\ContactDetails::PHONE_MAX ?>" value="<?= e($value('contact:phone', $details['phone'] ?? '')) ?>"<?= $describe('contact:phone') ?>>
+            <?= $error('contact:phone') ?>
+            <label for="<?= e($domId('contact:address')) ?>">Adres- of vestigingsgegevens (een regel per regel)</label>
+            <textarea id="<?= e($domId('contact:address')) ?>" name="contact[address]" rows="4"<?= $describe('contact:address') ?>><?= e($value('contact:address', $details['address'] ?? '')) ?></textarea>
+            <?= $error('contact:address') ?>
+            <div class="actions">
+                <button class="btn btn--small" type="submit">Contactgegevens opslaan</button>
+            </div>
+        </form>
+    </section>
+<?php endif; ?>
+
+<?php if ($social !== null): ?>
+    <section class="image-slots" aria-labelledby="social-title">
+        <h2 class="image-slots__title" id="social-title">Socialmedia-links</h2>
+        <p class="hint">Deze links gelden voor alle talen en staan op de contactpagina en in de footer. Vul het volledige webadres in, beginnend met https://. Een leeg veld betekent: geen icoon op de website. Opslaan gaat los van het tekstformulier hieronder (sla tekstwijzigingen eerst op).</p>
+        <form method="post" action="<?= e($action) ?>sociale-media/" class="editor" novalidate>
+            <?= \App\Core\Csrf::field() ?>
+<?php foreach (\App\Core\Social::PLATFORMS as $platform => $platformName): ?>
+<?php $name = 'social:' . $platform; ?>
+            <label for="<?= e($domId($name)) ?>"><?= e($platformName) ?></label>
+            <input id="<?= e($domId($name)) ?>" name="social[<?= e($platform) ?>]" type="url" inputmode="url" maxlength="<?= (int)\App\Core\Social::MAX ?>" placeholder="https://" value="<?= e($value($name, $social[$platform] ?? '')) ?>"<?= $describe($name) ?>>
+            <?= $error($name) ?>
+<?php endforeach; ?>
+            <div class="actions">
+                <button class="btn btn--small" type="submit">Links opslaan</button>
+            </div>
+        </form>
     </section>
 <?php endif; ?>
 

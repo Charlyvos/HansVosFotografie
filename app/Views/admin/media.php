@@ -67,8 +67,8 @@ $statuses = ['actief' => 'Actief', 'gearchiveerd' => 'Gearchiveerd', 'alle' => '
 <?php else: ?>
                 <span class="badge">Actief</span>
 <?php endif; ?>
-<?php if ($row['featured']): ?>
-                <span class="badge">Uitgelicht (<?= (int)$row['featuredSort'] ?>)</span>
+<?php if (isset($homeIds[$row['id']])): ?>
+                <span class="badge">Homepage (<?= (int)$homeIds[$row['id']] ?>)</span>
 <?php endif; ?>
             </p>
         </li>

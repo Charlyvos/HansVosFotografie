@@ -27,6 +27,7 @@ use App\Core\Config;
 use App\Core\ContentSeeder;
 use App\Core\Database;
 use App\Core\Migrator;
+use App\Core\RecordSeeder;
 
 /**
  * Welke tabellen en kolommen de inhoud nodig heeft (migratie 003 en 004). Alleen lezen, nooit schrijven.
@@ -131,6 +132,7 @@ if ($database !== null) {
 }
 
 $note = '';
+$records = null;
 try {
     $languages = array_values((array)Config::get('languages', ['nl', 'en']));
 
@@ -142,6 +144,7 @@ try {
         $pdo = Database::connection();
         (new Migrator($pdo, Database::driver(), base_path('database/migrations')))->migrate();
         $result = (new ContentSeeder($pdo, $languages))->run(false);
+        $records = RecordSeeder::run($pdo);
     }
 } catch (Throwable $e) {
     fwrite(STDERR, "\nFout: " . $e->getMessage() . "\n");
@@ -167,6 +170,13 @@ if ($result['missing'] !== []) {
     foreach ($result['missing'] as $entry) {
         echo '  - ', $entry, "\n";
     }
+}
+if ($records !== null) {
+    echo "\nBoeken, publicaties, prijzen en exposities: ", match ($records['status']) {
+        'seeded' => $records['created'] . ' items overgenomen uit config/placeholder_content.php; het CMS beheert ze nu.',
+        'already' => 'al overgenomen, niets gewijzigd.',
+        default => 'nog niet overgenomen (de pagina Over Hans of migratie 006 ontbreekt).',
+    }, "\n";
 }
 if ($note !== '') {
     echo "\n", $note, "\n";
