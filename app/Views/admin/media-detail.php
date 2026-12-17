@@ -111,6 +111,17 @@ $action = $archived ? 'restore' : 'archive';
             </form>
 <?php endif; ?>
 
+<?php if (($portfolio ?? null) !== null && ($portfolio['visible'] || $portfolio['archived'])): ?>
+            <h2>Portfolio</h2>
+            <p><?= $portfolio['archived'] ? 'Het portfolio-item is gearchiveerd: de foto staat niet op de portfoliopagina.' : 'Deze foto staat als actief item in het portfolio.' ?></p>
+            <form method="post" action="/beheer/portfolio/<?= (int)$photo['id'] ?>/actie/">
+                <?= \App\Core\Csrf::field() ?>
+                <input type="hidden" name="action" value="<?= $portfolio['archived'] ? 'restore' : 'archive' ?>">
+                <input type="hidden" name="terug" value="media">
+                <button class="btn" type="submit"><?= $portfolio['archived'] ? 'Weer in portfolio tonen' : 'Uit portfolio archiveren' ?></button>
+            </form>
+<?php endif; ?>
+
             <h2>Archiveren</h2>
 <?php if ($archived): ?>
             <p>Terugzetten maakt de foto weer zichtbaar. Er verandert verder niets.</p>

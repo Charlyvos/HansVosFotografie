@@ -1,7 +1,7 @@
 <?php
 /**
  * Mediaoverzicht. Variabelen: rows (zie MediaAdmin::listing), total, page, pages, filters, categories, flash, perPage (optioneel).
- * Met JavaScript (admin-media.js) zoekt het zoekveld vanzelf na een korte pauze; zonder JavaScript werkt het GET-formulier met de knop Filteren.
+ * Met JavaScript (admin-media.js) wordt direct gezocht en gefilterd; zonder JavaScript werkt het GET-formulier met de knop Filteren.
  */
 $perPage = $perPage ?? \App\Admin\MediaAdmin::PER_PAGE;
 $first = $total === 0 ? 0 : ($page - 1) * $perPage + 1;
@@ -15,33 +15,9 @@ $statuses = ['actief' => 'Actief', 'gearchiveerd' => 'Gearchiveerd', 'alle' => '
     <p class="message message--ok" role="status"><?= e($flash) ?></p>
 <?php endif; ?>
 
-    <form method="get" action="/beheer/media/" class="filters" data-live-search>
-        <div class="filters__field">
-            <label for="zoek">Zoeken op bestandsnaam</label>
-            <input id="zoek" name="zoek" type="search" maxlength="<?= (int)\App\Admin\MediaAdmin::SEARCH_MAX ?>" value="<?= e($filters['q']) ?>">
-        </div>
-        <div class="filters__field">
-            <label for="categorie">Categorie</label>
-            <select id="categorie" name="categorie">
-                <option value="">Alle categorieën</option>
-<?php foreach ($categories as $category): ?>
-                <option value="<?= (int)$category['id'] ?>"<?= $filters['category'] === $category['id'] ? ' selected' : '' ?>><?= e($category['title']) ?></option>
-<?php endforeach; ?>
-            </select>
-        </div>
-        <div class="filters__field">
-            <label for="status">Status</label>
-            <select id="status" name="status">
-<?php foreach ($statuses as $value => $label): ?>
-                <option value="<?= e($value) ?>"<?= $filters['status'] === $value ? ' selected' : '' ?>><?= e($label) ?></option>
-<?php endforeach; ?>
-            </select>
-        </div>
-        <div class="filters__actions">
-            <button class="btn btn--small" type="submit">Filteren</button>
-            <a class="link-button" href="/beheer/media/">Wissen</a>
-        </div>
-    </form>
+<?= \App\Core\View::render('admin/upload-panel', ['categories' => $categories], null) ?>
+
+<?= \App\Core\View::render('admin/filters', ['action' => '/beheer/media/', 'filters' => $filters, 'categories' => $categories, 'statuses' => $statuses], null) ?>
 
 <div data-media-results>
 <?php if ($total === 0): ?>
@@ -75,21 +51,7 @@ $statuses = ['actief' => 'Actief', 'gearchiveerd' => 'Gearchiveerd', 'alle' => '
 <?php endforeach; ?>
     </ul>
 
-<?php if ($pages > 1): ?>
-    <nav class="pager" aria-label="Paginering">
-<?php if ($page > 1): ?>
-        <a class="btn btn--small btn--ghost" href="<?= e(\App\Admin\MediaAdmin::url($filters, $page - 1)) ?>" rel="prev">Vorige</a>
-<?php else: ?>
-        <span class="pager__off">Vorige</span>
-<?php endif; ?>
-        <span class="pager__info">Pagina <?= (int)$page ?> van <?= (int)$pages ?></span>
-<?php if ($page < $pages): ?>
-        <a class="btn btn--small btn--ghost" href="<?= e(\App\Admin\MediaAdmin::url($filters, $page + 1)) ?>" rel="next">Volgende</a>
-<?php else: ?>
-        <span class="pager__off">Volgende</span>
-<?php endif; ?>
-    </nav>
-<?php endif; ?>
+<?= \App\Core\View::render('admin/pager', ['page' => $page, 'pages' => $pages, 'link' => static fn(int $target): string => \App\Admin\MediaAdmin::url($filters, $target)], null) ?>
 <?php endif; ?>
 </div>
 </section>

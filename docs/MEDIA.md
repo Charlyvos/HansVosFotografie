@@ -109,3 +109,15 @@ alleen bestaande foto's bekijken en `archived_at` zetten of leegmaken.
   heeft (`PhotoImporter::HIDDEN_CATEGORIES`). Een bestaande categorie met slug `websitebeelden` of `website-images` wordt hergebruikt, nooit dubbel. De publieke site
   toont alleen zichtbare categorieen, dus er komt geen tab, menu-item of oude URL bij. Controle vooraf, alleen lezen: `php scripts/check-website-images.php`.
 - Tests: `php tests/media-ux.php`; optioneel het scriptgedrag met `tests/js/admin-media.test.js`.
+
+## Uploaden in het beheer
+
+Media, knop "Foto's uploaden". De browser maakt de webformaten (640, 1280, 2000 px) zonder metadata; het origineel
+wordt niet verstuurd. Browsers zonder WebP-export (Safari) sturen JPEG/PNG, de server maakt daar WebP van.
+`App\Core\PhotoUploader` controleert en bewaart via `MediaStorage` (nooit overschrijven). Grenzen: origineel 80 MB,
+webformaat 8 MB (of lager: `upload_max_filesize`). Dezelfde foto (SHA-256) wordt niet dubbel toegevoegd.
+
+## Portfolio-items archiveren
+
+Beheer, "Portfolio". Zet alleen `photos.portfolio_archived_at` (migratie 007). Los van `archived_at` (hele website).
+Geldt voor de portfoliopagina; homepagekeuze en afbeeldingen van pagina's en diensten veranderen niet.

@@ -11,6 +11,7 @@ use App\Core\Router;
 use App\Core\Security;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\Portfolio;
 use DomainException;
 use PDO;
 use Throwable;
@@ -57,7 +58,7 @@ final class AdminController
 
     private Auth $auth;
 
-    public function __construct(private PDO $pdo)
+    public function __construct(private PDO $pdo, private ?\Closure $isUpload = null, private ?string $mediaDir = null)
     {
         $this->auth = new Auth($pdo);
     }
@@ -67,7 +68,7 @@ final class AdminController
      * @param array<string, mixed> $post
      * @return array{status: int, headers: list<string>, body?: string, location?: string}
      */
-    public function handle(string $method, string $path, array $get, array $post): array
+    public function handle(string $method, string $path, array $get, array $post, array $files = []): array
     {
         Session::start();
 
@@ -99,8 +100,14 @@ final class AdminController
         if (($segments[0] ?? '') === 'diensten') {
             return $this->services($method, array_slice($segments, 1), $get, $post);
         }
+        if ($route === 'media/upload') {
+            return $this->upload($method, $post, $files);
+        }
         if (($segments[0] ?? '') === 'media') {
             return $this->media($method, array_slice($segments, 1), $get, $post);
+        }
+        if (($segments[0] ?? '') === 'portfolio') {
+            return $this->portfolio($method, array_slice($segments, 1), $get, $post);
         }
         if (($segments[0] ?? '') === 'homepage') {
             return $this->homepage($method, array_slice($segments, 1), $get, $post);
@@ -317,7 +324,7 @@ final class AdminController
         }
 
         $media = new MediaAdmin($this->pdo, $pages->languages());
-        $list = $media->listing(['status' => 'actief'] + $get);
+        $list = $media->listing(['status' => 'actief'] + $get, MediaAdmin::overviewPerPage());
         $names = ['nl' => 'Nederlands', 'en' => 'Engels'];
         $editor = $pages->editor($pageKey, $lang);
         return $this->page('page-image', [
@@ -334,6 +341,9 @@ final class AdminController
             'pages' => $list['pages'],
             'filters' => $list['filters'],
             'categories' => $list['categories'],
+            'perPage' => $list['perPage'],
+            'scripts' => ['admin-media.js'],
+            'connect' => true,
         ]);
     }
 
@@ -587,6 +597,9 @@ final class AdminController
             'pages' => $list['pages'],
             'filters' => $list['filters'],
             'categories' => $list['categories'],
+            'perPage' => $list['perPage'],
+            'scripts' => ['admin-media.js'],
+            'connect' => true,
         ]);
     }
 
@@ -665,7 +678,7 @@ final class AdminController
                 'categories' => $list['categories'],
                 'perPage' => $list['perPage'],
                 'homeIds' => array_flip(\App\Core\HomePhotos::ids($this->pdo)),
-                'scripts' => ['admin-media.js'],
+                'scripts' => ['admin-media.js', 'admin-upload.js'],
                 'connect' => true,
                 'flash' => (string)Session::pull('flash_media', ''),
             ]);
@@ -700,10 +713,64 @@ final class AdminController
             'title' => 'Foto: ' . $photo['name'],
             'photo' => $photo,
             'usage' => $admin->usage($photo),
+            'portfolio' => $admin->portfolioState($id),
             'assignable' => $categoryAdmin->assignable(),
             'linked' => $categoryAdmin->photoCategoryIds($id),
             'flash' => (string)Session::pull('flash_media', ''),
         ]);
+    }
+
+    /**
+     * Ontvangt een foto per verzoek (de webformaten uit de browser) en antwoordt met JSON.
+     *
+     * @param array<string, mixed> $post
+     * @param array<string, mixed> $files
+     */
+    private function upload(string $method, array $post, array $files): array
+    {
+        $json = static fn(int $status, array $data): array => ['status' => $status, 'headers' => self::HEADERS, 'json' => $data];
+        $fail = static fn(int $status, string $message): array => $json($status, ['ok' => false, 'error' => $message]);
+
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $fail(401, 'Je bent uitgelogd. Log opnieuw in en probeer het nog eens.');
+        }
+        if ($method !== 'POST') {
+            return $fail(405, 'Deze actie is niet toegestaan.');
+        }
+        if ($post === [] && $files === []) {
+            return $fail(413, 'De server heeft niets ontvangen; de upload is waarschijnlijk te groot.');
+        }
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $fail(403, 'Het formulier is verlopen. Ververs de pagina en probeer het opnieuw.');
+        }
+
+        $isUpload = $this->isUpload ?? static fn(string $path): bool => is_uploaded_file($path);
+        $paths = [];
+        foreach ((array)($files['variant']['tmp_name'] ?? []) as $width => $tmp) {
+            $error = $files['variant']['error'][$width] ?? UPLOAD_ERR_NO_FILE;
+            if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE) {
+                return $fail(413, 'Het bestand is groter dan de server toestaat.');
+            }
+            if ($error !== UPLOAD_ERR_OK || !is_string($tmp) || !$isUpload($tmp) || !is_int($width)) {
+                return $fail(400, 'De upload is niet goed aangekomen. Probeer het opnieuw.');
+            }
+            $paths[$width] = $tmp;
+        }
+
+        $uploader = new \App\Core\PhotoUploader($this->pdo, $this->mediaDir ?? \App\Core\PhotoImporter::defaultMediaDir(), $this->languages());
+        try {
+            $result = $uploader->store($post, $paths);
+        } catch (DomainException $e) {
+            return $fail(422, $e->getMessage());
+        } catch (Throwable $e) {
+            error_log('Upload: ' . $e->getMessage());
+            return $fail(500, 'Opslaan is mislukt. Er is niets van deze foto bewaard.');
+        }
+        if ($result['status'] === 'added') {
+            $this->log((int)$user['id'], 'photo_upload', (string)$result['id']);
+        }
+        return $json(200, ['ok' => true] + $result);
     }
 
     /** @param array<string, mixed> $post */
@@ -737,6 +804,73 @@ final class AdminController
         } else {
             Session::set('flash_media', 'Er is niets gewijzigd.');
         }
+        return $this->redirect(303, $back);
+    }
+
+    // ------------------------------------------------------------------ portfolio (archiveren)
+
+    /**
+     * Portfolio-items bekijken, archiveren en weer activeren.
+     *
+     * @param list<string> $segments [] of [id, 'actie']
+     * @param array<string, mixed> $get
+     * @param array<string, mixed> $post
+     */
+    private function portfolio(string $method, array $segments, array $get, array $post): array
+    {
+        $user = $this->auth->user();
+        if ($user === null) {
+            return $this->redirect(302, self::BASE . 'inloggen/');
+        }
+        $base = self::BASE . 'portfolio/';
+        $admin = new MediaAdmin($this->pdo, $this->languages());
+        if (!Portfolio::hasItemArchive($this->pdo)) {
+            return $this->notice(409, 'Database nog niet bijgewerkt', 'Voer eerst migratie 007 uit (zie de installatie-instructies). Er is niets gewijzigd.', self::BASE, 'Naar het beheer');
+        }
+
+        if ($segments === []) {
+            if ($method !== 'GET') {
+                return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar het portfolio');
+            }
+            $list = $admin->listing($get, MediaAdmin::overviewPerPage(), true);
+            return $this->page('portfolio', $list + [
+                'title' => 'Portfolio',
+                'scripts' => ['admin-media.js'],
+                'connect' => true,
+                'flash' => (string)Session::pull('flash_portfolio', ''),
+            ]);
+        }
+
+        if (count($segments) !== 2 || $segments[1] !== 'actie' || preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) !== 1 || !$admin->isPhoto((int)$segments[0])) {
+            return $this->notFound();
+        }
+        if ($method !== 'POST') {
+            return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar het portfolio');
+        }
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $base, 'Terug naar het portfolio');
+        }
+        $action = self::str($post, 'action');
+        if ($action !== 'archive' && $action !== 'restore') {
+            return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $base, 'Terug naar het portfolio');
+        }
+        $id = (int)$segments[0];
+        $fromMedia = self::str($post, 'terug') === 'media';
+        $back = $fromMedia ? self::BASE . 'media/' . $id . '/' : MediaAdmin::url(MediaAdmin::filters($post), null, $base);
+
+        try {
+            $done = $admin->setPortfolioArchived($id, $action === 'archive');
+            $message = !$done ? 'Er is niets gewijzigd.' : ($action === 'archive'
+                ? 'Het portfolio-item is gearchiveerd. De foto blijft in de mediabibliotheek.'
+                : 'Het portfolio-item is weer actief.');
+            if ($done) {
+                $this->log((int)$user['id'], 'portfolio_' . $action, (string)$id);
+            }
+        } catch (Throwable $e) {
+            error_log('Portfoliobeheer: ' . $e->getMessage());
+            $message = 'De actie is mislukt. Er is niets gewijzigd.';
+        }
+        Session::set($fromMedia ? 'flash_media' : 'flash_portfolio', $message);
         return $this->redirect(303, $back);
     }
 
@@ -829,6 +963,9 @@ final class AdminController
             'pages' => $list['pages'],
             'filters' => $list['filters'],
             'categories' => $list['categories'],
+            'perPage' => $list['perPage'],
+            'scripts' => ['admin-media.js'],
+            'connect' => true,
             'taken' => $list['taken'],
         ]);
     }

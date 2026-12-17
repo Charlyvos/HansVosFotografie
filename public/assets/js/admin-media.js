@@ -1,7 +1,7 @@
-/* Hans Vos Fotografie - beheer: live zoeken in het mediaoverzicht.
+/* Hans Vos Fotografie - beheer: live zoeken en filteren in het mediaoverzicht, de fotokiezers en het portfolio.
    Zonder JavaScript werkt het GET-formulier gewoon met de knop Filteren. Met JavaScript zoekt het zoekveld vanzelf
-   zodra er 300 ms niet getypt is. Alleen het resultatengebied wordt vervangen; categorie en status blijven gelijk
-   en er wordt altijd pagina 1 getoond. */
+   zodra er 300 ms niet getypt is; een gekozen categorie of status geldt direct. Alleen het resultatengebied wordt
+   vervangen en er wordt altijd pagina 1 getoond. */
 (function () {
     'use strict';
 
@@ -98,6 +98,19 @@
         schedule();
     });
     input.addEventListener('compositionend', schedule);
+
+    // Een categorie of status wordt direct toegepast (en toont dus weer pagina 1).
+    form.addEventListener('change', function (event) {
+        if (!event.target || event.target.tagName !== 'SELECT') { return; }
+        if (timer !== null) { clearTimeout(timer); }
+        run();
+    });
+
+    // Na een upload: de resultaten opnieuw ophalen met dezelfde filters.
+    document.addEventListener('media:refresh', function () {
+        lastUrl = null;
+        run();
+    });
 
     // Met Enter of de knop Filteren gaat het formulier gewoon zelf (en dus ook naar pagina 1).
     form.addEventListener('submit', function () {

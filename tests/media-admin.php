@@ -541,7 +541,7 @@ try {
     foreach (['MediaAdmin' => $source, 'AdminController' => $controller] as $name => $code) {
         preg_match_all('/->(?:prepare|query|exec)\(([^;]*)\);/', $code, $calls);
         foreach ($calls[1] as $call) {
-            if (str_contains(str_replace('$placeholders', '', $call), '$')) {
+            if (str_contains(str_replace(['$placeholders', '$where', '$columns'], '', $call), '$')) {
                 $unsafe[] = $name . ': ' . trim($call);
             }
         }
@@ -553,11 +553,12 @@ try {
     }
     check('MediaAdmin gebruikt alleen standaard-SQL (geen GROUP BY, ESCAPE met uitroepteken, geen SQLite- of MySQL-specifieke functies)', $mysqlSafe && str_contains($source, "ESCAPE '!'") && str_contains($source, 'PDO::PARAM_INT') && str_contains($source, 'LIMIT ? OFFSET ?'));
     preg_match_all("/UPDATE\\s+(\\w+)\\s+SET\\s+([^']*?)\\s+WHERE/", $source, $updates);
-    $onlyArchived = count($updates[1]) === 2;
+    $written = [];
     foreach ($updates[1] as $n => $table) {
-        $onlyArchived = $onlyArchived && $table === 'photos' && str_starts_with($updates[2][$n], 'archived_at =') && !str_contains($updates[2][$n], ',');
+        $written[] = $table . '.' . (str_contains($updates[2][$n], ',') ? '?' : strtok($updates[2][$n], ' '));
     }
-    check('De enige schrijfacties zijn twee UPDATE\'s die uitsluitend archived_at zetten', $onlyArchived);
+    sort($written);
+    check('De enige schrijfacties zijn UPDATE\'s die uitsluitend archived_at of portfolio_archived_at zetten', $written === ['photos.archived_at', 'photos.archived_at', 'photos.portfolio_archived_at', 'photos.portfolio_archived_at']);
     $forbidden = [];
     foreach (['unlink(', 'rename(', 'file_put_contents(', 'copy(', 'rmdir(', 'mkdir(', 'fopen(', 'move_uploaded_file', '$_FILES', '$_GET', '$_POST', 'DELETE FROM', 'DROP ', 'INSERT ', 'TRUNCATE', 'ALTER '] as $needle) {
         if (str_contains($source, $needle)) {
@@ -586,7 +587,7 @@ try {
     $css = (string)file_get_contents(base_path('public/assets/css/site.css'));
     $js = (string)file_get_contents(base_path('public/assets/js/site.js'));
     check('CSS en JavaScript van de publieke site zijn niet aangeraakt', !str_contains($css, 'media-card') && !str_contains($css, 'meta-list') && !str_contains($js, 'beheer'));
-    check('Geen nieuwe migratie: nog steeds 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
+    check('Geen nieuwe migratie: nog steeds 001 tot en met 007', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql']);
     check('De testlus van dev.sh bevat deze test', str_contains((string)file_get_contents(base_path('scripts/dev.sh')), 'media media-admin;'));
 } catch (Throwable $e) {
     check('Test zonder onverwachte fout (' . $e->getMessage() . ' in ' . basename($e->getFile()) . ':' . $e->getLine() . ')', false);

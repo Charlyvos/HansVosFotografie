@@ -219,11 +219,13 @@ try {
     $media = $ctl->handle('GET', '/beheer/media/', [], []);
     check('Het mediaoverzicht houdt precies zijn bestaande CSP (script-src en connect-src voor de eigen site) en laadt alleen admin-media.js', str_contains($headersOf($media), "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self';") && str_contains((string)$media['body'], '/assets/js/admin-media.js') && !str_contains((string)$media['body'], 'admin-rich.js'));
     $strictAll = true;
-    foreach (['/beheer/', '/beheer/paginas/', '/beheer/diensten/', '/beheer/diensten/nieuw/', '/beheer/diagnose/', '/beheer/paginas/about/nl/', '/beheer/paginas/about/nl/afbeelding/about-photo/'] as $url) {
+    foreach (['/beheer/', '/beheer/paginas/', '/beheer/diensten/', '/beheer/diensten/nieuw/', '/beheer/diagnose/', '/beheer/paginas/about/nl/'] as $url) {
         $r = $ctl->handle('GET', $url, [], []);
         $strictAll = $strictAll && $r['status'] === 200 && !str_contains($headersOf($r), 'script-src') && !str_contains($headersOf($r), 'connect-src') && !str_contains((string)$r['body'], '<script');
     }
-    check('Alle andere beheerpagina\'s (dashboard, overzichten, dienstenformulier, diagnose, editor, afbeeldingskiezer) houden de strikte CSP en laden geen script', $strictAll);
+    check('Alle andere beheerpagina\'s (dashboard, overzichten, dienstenformulier, diagnose, editor) houden de strikte CSP en laden geen script', $strictAll);
+    $picker = $ctl->handle('GET', '/beheer/paginas/about/nl/afbeelding/about-photo/', [], []);
+    check('De afbeeldingskiezer staat alleen eigen scripts en verzoeken toe en laadt admin-media.js', str_contains($headersOf($picker), "default-src 'none'; script-src 'self'; connect-src 'self';") && substr_count((string)$picker['body'], '<script') === 1 && str_contains((string)$picker['body'], '/assets/js/admin-media.js'));
     $redirect = $ctl->handle('GET', '/beheer/uitloggen/', [], []);
     check('Een omleiding krijgt de strikte standaardheaders', !str_contains($headersOf($redirect), 'script-src'));
     $layout = (string)file_get_contents(base_path('app/Views/admin/layout.php'));
@@ -289,7 +291,7 @@ try {
     $siteJs = (string)file_get_contents(base_path('public/assets/js/site.js'));
     check('Er is publieke .rich-vormgeving (ronde 2) en site.js is niet aangeraakt', (bool)preg_match('/\.rich\b/', $css) && !str_contains($siteJs, 'rich') && !str_contains($siteJs, 'beheer'));
     check('Alleen PageAdmin kent Rich (ronde 2); ServiceAdmin, Services, ContentSeeder en de schema\'s niet', str_contains((string)file_get_contents(base_path('app/Admin/PageAdmin.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Admin/ServiceAdmin.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Models/Services.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('app/Core/ContentSeeder.php')), 'Rich') && !str_contains((string)file_get_contents(base_path('config/page_types.php')), 'richtext'));
-    check('Geen migratie 006: nog steeds 001 tot en met 006, dienstenvertalingen zonder formaatkolom', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql'] && !in_array('body_format', array_column($pdo->query('PRAGMA table_info(page_item_translations)')->fetchAll(), 'name'), true));
+    check('Geen migratie 006: nog steeds 001 tot en met 007, dienstenvertalingen zonder formaatkolom', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql'] && !in_array('body_format', array_column($pdo->query('PRAGMA table_info(page_item_translations)')->fetchAll(), 'name'), true));
     check('Alleen het ene veld dat deze test zelf rich opsloeg heeft type richtext', scalar($pdo, "SELECT COUNT(*) FROM page_content WHERE field_type = 'richtext' AND field_key <> 'about.style_text'") === 0);
     check('De testlus van dev.sh bevat deze test en de bestaande reeks', str_contains((string)file_get_contents(base_path('scripts/dev.sh')), 'rich-text rich-editor media-ux') && str_contains((string)file_get_contents(base_path('scripts/dev.sh')), 'media media-admin;'));
     check('De optionele gedragstest voor het script bestaat', is_file(base_path('tests/js/admin-rich.test.js')));

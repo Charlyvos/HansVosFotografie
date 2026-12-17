@@ -595,7 +595,7 @@ try {
 
     // ------------------------------------------------------------ bestaande inhoud en structuur
     echo "\nBestaande inhoud en structuur\n";
-    check('Het paginabeheer heeft zelf geen migratie nodig (de bestaande migraties 001 tot en met 006)', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
+    check('Het paginabeheer heeft zelf geen migratie nodig (de bestaande migraties 001 tot en met 007)', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql']);
     $views = true;
     foreach (['pages', 'page-edit'] as $view) {
         $views = $views && is_file(base_path('app/Views/admin/' . $view . '.php'));

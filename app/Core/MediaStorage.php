@@ -133,7 +133,8 @@ final class MediaStorage
 
         // link() is atomair en weigert een bestaand doel.
         // Geen rename()-fallback: die kan een bestaand bestand overschrijven.
-        if (!@link($tempPath, $target)) {
+        // Waar de hosting geen hardlinks toestaat, maakt fopen('x') het doel: ook dat weigert een bestaand bestand.
+        if (!@link($tempPath, $target) && !$this->copyExclusive($tempPath, $target)) {
             $this->discardTemp($tempPath);
 
             if ($this->exists($name)) {
@@ -152,6 +153,22 @@ final class MediaStorage
 
         @unlink($tempPath);
         unset($this->temporary[$tempPath]);
+    }
+
+    private function copyExclusive(string $source, string $target): bool
+    {
+        $out = @fopen($target, 'xb');
+        if ($out === false) {
+            return false;
+        }
+        $data = (string)file_get_contents($source);
+        $ok = @fwrite($out, $data) === strlen($data);
+        $ok = fclose($out) && $ok;
+        if (!$ok) {
+            // Alleen het zojuist door deze aanroep aangemaakte bestand.
+            @unlink($target);
+        }
+        return $ok;
     }
 
     /**

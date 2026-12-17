@@ -28,6 +28,20 @@ final class Portfolio
         . ' LEFT JOIN photo_translations tf ON tf.photo_id = p.id AND tf.lang = :fallback';
 
     /**
+     * Bestaat de kolom voor gearchiveerde portfolio-items (migratie 007)? Zo niet, dan blijft de site gewoon werken
+     * en is er nog niets gearchiveerd.
+     */
+    public static function hasItemArchive(PDO $pdo): bool
+    {
+        try {
+            $pdo->query('SELECT portfolio_archived_at FROM photos WHERE 1 = 0');
+            return true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Categorieen voor menu, tegels en tabs.
      *
      * @return list<array{key: string, id: int|null, slug: string, slugs: array<string, string>, title: string, slot: string, cover: array<string, mixed>|null, count: int}>
@@ -222,7 +236,9 @@ final class Portfolio
         try {
             $pdo ??= Database::connection();
             $sql = self::PHOTO_SELECT . 'FROM photo_category pc JOIN photos p ON p.id = pc.photo_id'
-                . self::PHOTO_JOINS . ' WHERE pc.category_id = :cat AND p.archived_at IS NULL ORDER BY pc.sort_order, p.id';
+                . self::PHOTO_JOINS . ' WHERE pc.category_id = :cat AND p.archived_at IS NULL'
+                . (self::hasItemArchive($pdo) ? ' AND p.portfolio_archived_at IS NULL' : '')
+                . ' ORDER BY pc.sort_order, p.id';
             if ($limit !== null) {
                 $sql .= ' LIMIT ' . (int)$limit;
             }

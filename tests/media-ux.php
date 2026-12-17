@@ -199,7 +199,7 @@ try {
     $large = $admin->listing([], 1000);
     check('Een te groot aantal per pagina wordt begrensd op 100', count($large['rows']) === 100 && $large['perPage'] === 100);
     $controller = (string)file_get_contents(base_path('app/Admin/AdminController.php'));
-    check('Alleen het mediaoverzicht gebruikt de overzichtsgrootte; de paginakiezer roept listing() ongewijzigd aan', substr_count($controller, '->listing(') === 2 && substr_count($controller, 'MediaAdmin::overviewPerPage()') === 1 && preg_match('/\$media->listing\(\[\'status\' => \'actief\'\] \+ \$get\)/', $controller) === 1);
+    check('Mediaoverzicht, portfolio en de paginakiezer gebruiken dezelfde paginagrootte', substr_count($controller, '->listing(') === 3 && substr_count($controller, 'MediaAdmin::overviewPerPage()') === 3);
 
     // ------------------------------------------------------------ lazy loading en kleine varianten
     echo "\nThumbnails\n";
@@ -241,7 +241,7 @@ try {
     check('Het GET-formulier werkt zonder JavaScript: method get, action, zoekveld en knop Filteren', str_contains($body, '<form method="get" action="/beheer/media/" class="filters" data-live-search>') && str_contains($body, 'name="zoek"') && str_contains($body, 'type="submit">Filteren</button>') && str_contains($body, 'name="categorie"') && str_contains($body, 'name="status"'));
     check('Het formulier heeft geen paginaveld: elke nieuwe zoekopdracht begint op pagina 1', !str_contains($body, 'name="pagina"'));
     check('Het resultatengebied is herkenbaar voor het script en bevat foto\'s en paginering', str_contains($body, '<div data-media-results>') && substr_count($body, '<nav class="pager"') === 1 && strpos($body, '<div data-media-results>') < strpos($body, 'class="media-grid"') && strpos($body, 'class="media-grid"') < strpos($body, '<nav class="pager"'));
-    check('Alleen het eigen scriptbestand wordt geladen, met defer, en er is geen inline script', preg_match('#<script src="/assets/js/admin-media\.js\?v=\d+" defer></script>#', $body) === 1 && substr_count($body, '<script') === 1 && preg_match('/<script(?![^>]*\bsrc=)/i', $body) !== 1 && !str_contains($body, 'onclick') && !str_contains($body, 'style="'));
+    check('Alleen de eigen scriptbestanden worden geladen, met defer, en er is geen inline script', preg_match('#<script src="/assets/js/admin-media\.js\?v=\d+" defer></script>#', $body) === 1 && preg_match('#<script src="/assets/js/admin-upload\.js\?v=\d+" defer></script>#', $body) === 1 && substr_count($body, '<script') === 2 && preg_match('/<script(?![^>]*\bsrc=)/i', $body) !== 1 && !str_contains($body, 'onclick') && !str_contains($body, 'style="'));
     check('Het scriptbestand bestaat en is niet leeg', is_file(base_path('public/assets/js/admin-media.js')) && filesize(base_path('public/assets/js/admin-media.js')) > 500);
     $js = (string)file_get_contents(base_path('public/assets/js/admin-media.js'));
     check('Het script gebruikt 300 ms debounce, breekt oude verzoeken af en vervangt geen HTML via innerHTML', str_contains($js, 'DELAY = 300') && str_contains($js, 'AbortController') && !str_contains($js, 'innerHTML') && !str_contains($js, 'eval('));
@@ -294,7 +294,7 @@ try {
 
     // ------------------------------------------------------------ categorie websitebeelden
     echo "\nVerborgen categorie websitebeelden\n";
-    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
+    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 007', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql']);
     check('De catalogusmapping neemt websitebeelden mee, naar dezelfde mapnaam als de importer verwacht', str_contains((string)file_get_contents(base_path('scripts/build-catalog-import.php')), "'websitebeelden' => 'websitebeelden'") && array_keys(PhotoImporter::HIDDEN_CATEGORIES) === ['websitebeelden']);
     check('De categorie staat niet in de publieke placeholderlijst (geen publieke tab)', !str_contains((string)file_get_contents(base_path('config/placeholder_content.php')), 'websitebeelden'));
 

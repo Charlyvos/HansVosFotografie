@@ -276,7 +276,7 @@ try {
     $html = (string)$ctl->handle('GET', $url('about', 'nl', 'about-photo'), ['zoek' => 'Origineel b'], [])['body'];
     check('Zoeken op bestandsnaam werkt in de kiezer', str_contains($html, 'Origineel b.jpg') && !str_contains($html, 'Origineel a.jpg'));
     $html = (string)$ctl->handle('GET', $url('about', 'nl', 'about-photo'), [], [])['body'];
-    check('De kiezer heeft geen scripts, geen uploadveld en geen inline stijlen (past bij de Content-Security-Policy)', !str_contains($html, '<script') && !str_contains($html, 'type="file"') && !str_contains($html, 'enctype') && !str_contains($html, 'style="'));
+    check('De kiezer laadt alleen het eigen zoekscript en heeft geen uploadveld en geen inline stijlen (past bij de Content-Security-Policy)', substr_count($html, '<script') === 1 && str_contains($html, '/assets/js/admin-media.js') && !str_contains($html, 'type="file"') && !str_contains($html, 'enctype') && !str_contains($html, 'style="'));
     $before = snapshot($pdo);
     $ctl->handle('GET', $url('about', 'nl', 'about-photo'), ['action' => 'set', 'media_id' => '1'], []);
     check('Een GET wijzigt nooit iets', snapshot($pdo) === $before);
@@ -557,7 +557,7 @@ try {
         $portable = $portable && !str_contains($source['PageImageAdmin'], $needle) && !str_contains($source['PageImages'], $needle);
     }
     check('Alleen standaard-SQL (SQLite en MySQL)', $portable);
-    check('Geen nieuwe migratie: nog steeds 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
+    check('Geen nieuwe migratie: nog steeds 001 tot en met 007', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql']);
     $noUpload = true;
     foreach (['app/Admin/PageImageAdmin.php', 'app/Core/PageImages.php', 'app/Views/admin/page-image.php', 'app/Views/admin/page-edit.php'] as $file) {
         $contents = (string)file_get_contents(base_path($file));

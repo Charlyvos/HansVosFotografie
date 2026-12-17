@@ -449,9 +449,11 @@ a.video:hover .photo > img { transform: scale(1.04); }
 .site-footer__nav a { text-decoration: none; opacity: .85; transition: opacity .2s; }
 .site-footer__nav a:hover { opacity: 1; text-decoration: underline; text-underline-offset: .25em; }
 .site-footer__side { display: flex; align-items: center; gap: 1.5rem; }
-.social { display: flex; gap: 1rem; font-size: 1.15rem; }
-.social a, .social__pending { display: inline-flex; opacity: .9; transition: opacity .2s, transform .2s; }
-.social a:hover { opacity: 1; transform: translateY(-2px); }
+.social { display: flex; flex-wrap: wrap; gap: .75rem; font-size: 1.75rem; }
+.social a, .social__pending { display: inline-flex; align-items: center; justify-content: center; min-width: 3rem; min-height: 3rem; opacity: 1; transition: opacity .2s, transform .2s; }
+.social .icon { stroke-width: 1.7; }
+.social .icon--instagram circle:last-child { fill: currentColor; stroke-width: 1.2; }
+.social a:hover { opacity: .75; transform: translateY(-2px); }
 .social__pending { opacity: .35; cursor: help; }
 .site-footer__bottom { margin-top: 1.75rem; padding-block: 1.1rem; border-top: 1px solid rgba(255, 255, 255, .14); font-size: .6875rem; color: rgba(255, 255, 255, .6); }
 

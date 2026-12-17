@@ -21,6 +21,7 @@
         <a href="/beheer/paginas/">Pagina's</a>
         <a href="/beheer/diensten/">Diensten</a>
         <a href="/beheer/media/">Media</a>
+        <a href="/beheer/portfolio/">Portfolio</a>
         <a href="/beheer/categorieen/">Categorieën</a>
         <a href="/beheer/homepage/">Homepage-foto's</a>
         <a href="/beheer/lijsten/">Boeken &amp; exposities</a>

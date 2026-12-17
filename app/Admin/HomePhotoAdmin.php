@@ -144,7 +144,7 @@ final class HomePhotoAdmin
      */
     public function picker(array $get, array $languages = ['nl', 'en']): array
     {
-        $list = (new MediaAdmin($this->pdo, $languages))->listing(['status' => 'actief'] + $get);
+        $list = (new MediaAdmin($this->pdo, $languages))->listing(['status' => 'actief'] + $get, MediaAdmin::overviewPerPage());
         $list['taken'] = array_flip(HomePhotos::ids($this->pdo));
         return $list;
     }

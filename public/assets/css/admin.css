@@ -210,3 +210,21 @@ select:focus { outline: none; border-color: var(--ink); }
     .rich-editor__button { flex: 1 1 auto; }
     .rich-editor__area { min-height: 11rem; }
 }
+
+/* ---------- uploaden ---------- */
+
+[hidden] { display: none !important; }
+.upload { margin: 1rem 0; }
+.upload summary { list-style: none; }
+.upload summary::-webkit-details-marker { display: none; }
+.upload__body { margin-top: 1rem; padding: 1.25rem; border: 1px solid var(--line); }
+.upload__drop { display: block; margin-top: 1rem; padding: 2rem 1rem; text-align: center; border: 2px dashed var(--line); cursor: pointer; }
+.upload__drop span { display: block; }
+.upload__drop input { margin-top: 1rem; border: 0; }
+.upload__drop.is-over, .upload__drop:focus-within { border-color: var(--ink); background: var(--paper); }
+.upload__list { margin: 1rem 0; padding: 0; list-style: none; font-size: .875rem; }
+.upload__list li { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.upload__list .is-error { color: var(--error); }
+.upload__list .is-ok { color: var(--ok); }
+.upload progress { width: 100%; }
+ul.media-grid { padding: 0; list-style: none; }

@@ -277,7 +277,7 @@ try {
     check('Koppelen en weer wissen laat de dienstenpagina en de homepage byte-voor-byte zoals voorheen (NL en EN)', $same);
     $migrations = array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []);
     sort($migrations);
-    check('Geen nieuwe migratie: nog steeds 001 tot en met 006', $migrations === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
+    check('Geen nieuwe migratie: nog steeds 001 tot en met 007', $migrations === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql']);
     $source = (string)file_get_contents(base_path('app/Admin/ServiceAdmin.php'));
     check('Er wordt niets geüpload, gekopieerd of verwijderd: geen bestandsfuncties in de koppelcode', !preg_match('/\b(move_uploaded_file|file_put_contents|copy|unlink|rename|imagewebp|imagecreate\w*)\s*\(/', $source));
 

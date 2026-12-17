@@ -13,8 +13,8 @@ use PDOStatement;
 /**
  * Mediabeheer (mijlpaal 3b): overzicht, zoeken, filteren, detail, archiveren en terugzetten van de bestaande foto's.
  *
- * - De tabel photos blijft de enige bron. Er is geen upload, geen metadata-bewerking en geen verwijdering.
- * - Alleen lezen en alleen archived_at wijzigen. Archiveren en terugzetten raken geen bestanden, categorieen,
+ * - De tabel photos blijft de enige bron. Uploaden gebeurt in App\Core\PhotoUploader; er is geen metadata-bewerking en geen verwijdering.
+ * - Schrijft alleen archived_at en portfolio_archived_at. Archiveren en terugzetten raken geen bestanden, categorieen,
  *   is_featured, featured_sort of updated_at aan: terugzetten brengt dus precies de oorspronkelijke gegevens terug.
  * - Actief betekent overal archived_at IS NULL, ook op de publieke site (App\Models\Portfolio).
  * - Alle SQL is vaste tekst met gebonden parameters (ook LIMIT en OFFSET, als integer). De enige dynamische tekst
@@ -45,6 +45,12 @@ final class MediaAdmin
     private const WHERE = ' WHERE ((p.archived_at IS NULL AND ? = 1) OR (p.archived_at IS NOT NULL AND ? = 1))'
         . ' AND (? = 0 OR EXISTS (SELECT 1 FROM photo_category pc WHERE pc.photo_id = p.id AND pc.category_id = ?))'
         . " AND (? = '' OR LOWER(p.file_key) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.original_filename, '')) LIKE ? ESCAPE '!')";
+
+    /** Als WHERE, maar de status gaat over portfolio_archived_at en alleen foto's in een zichtbare categorie tellen. */
+    private const PORTFOLIO_WHERE = ' WHERE ((p.portfolio_archived_at IS NULL AND ? = 1) OR (p.portfolio_archived_at IS NOT NULL AND ? = 1))'
+        . ' AND (? = 0 OR EXISTS (SELECT 1 FROM photo_category pc WHERE pc.photo_id = p.id AND pc.category_id = ?))'
+        . " AND (? = '' OR LOWER(p.file_key) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.original_filename, '')) LIKE ? ESCAPE '!')"
+        . ' AND EXISTS (SELECT 1 FROM photo_category v JOIN categories vc ON vc.id = v.category_id WHERE v.photo_id = p.id AND vc.is_visible = 1)';
 
     private string $mediaDir;
 
@@ -103,7 +109,7 @@ final class MediaAdmin
     }
 
     /** Adres van het overzicht met deze filters (zonder de standaardwaarden). Gebruik e() bij het tonen. */
-    public static function url(array $filters, ?int $page = null): string
+    public static function url(array $filters, ?int $page = null, string $base = self::BASE): string
     {
         $query = [];
         if ($filters['q'] !== '') {
@@ -119,7 +125,7 @@ final class MediaAdmin
         if ($page > 1) {
             $query['pagina'] = (string)$page;
         }
-        return self::BASE . ($query === [] ? '' : '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986));
+        return $base . ($query === [] ? '' : '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986));
     }
 
     // ------------------------------------------------------------------ lezen
@@ -130,17 +136,22 @@ final class MediaAdmin
      * @param array<string, mixed> $get
      * @return array{rows: list<array<string, mixed>>, total: int, page: int, pages: int, filters: array{q: string, status: string, category: int, page: int}, categories: array<int, array{id: int, title: string, visible: bool}>}
      */
-    public function listing(array $get, ?int $perPage = null): array
+    public function listing(array $get, ?int $perPage = null, bool $portfolio = false): array
     {
         $perPage = $perPage === null ? self::PER_PAGE : max(1, min(self::PER_PAGE_MAX, $perPage));
         $filters = self::filters($get);
         $categories = $this->categories();
+        if ($portfolio) {
+            $categories = array_filter($categories, static fn(array $c): bool => $c['visible']);
+        }
         if ($filters['category'] !== 0 && !isset($categories[$filters['category']])) {
             $filters['category'] = 0;
         }
         $params = self::whereParams($filters);
+        $where = $portfolio ? self::PORTFOLIO_WHERE : self::WHERE;
+        $columns = $portfolio ? ', p.portfolio_archived_at ' : ' ';
 
-        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM photos p' . self::WHERE);
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM photos p' . $where);
         self::bind($statement, $params);
         $statement->execute();
         $total = (int)$statement->fetchColumn();
@@ -151,8 +162,9 @@ final class MediaAdmin
 
         $statement = $this->pdo->prepare(
             'SELECT p.id, p.file_key, p.width, p.height, p.variants, p.is_featured, p.featured_sort, '
-            . 'p.original_filename, p.original_width, p.original_height, p.original_bytes, p.archived_at '
-            . 'FROM photos p' . self::WHERE . ' ORDER BY p.id DESC LIMIT ? OFFSET ?'
+            . 'p.original_filename, p.original_width, p.original_height, p.original_bytes, p.archived_at'
+            . $columns
+            . 'FROM photos p' . $where . ' ORDER BY p.id DESC LIMIT ? OFFSET ?'
         );
         self::bind($statement, array_merge($params, [$perPage, ($page - 1) * $perPage]));
         $statement->execute();
@@ -160,7 +172,7 @@ final class MediaAdmin
         $rows = [];
         $ids = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $rows[] = self::item($row);
+            $rows[] = self::item($row) + ['portfolioArchived' => ($row['portfolio_archived_at'] ?? null) !== null];
             $ids[] = (int)$row['id'];
         }
         $byPhoto = $this->categoriesFor($ids, $categories);
@@ -282,6 +294,38 @@ final class MediaAdmin
     {
         $statement = $this->pdo->prepare('UPDATE photos SET archived_at = NULL WHERE id = ? AND archived_at IS NOT NULL');
         $statement->execute([$id]);
+        return $statement->rowCount() > 0;
+    }
+
+    /**
+     * Portfoliostatus van een foto, los van archiveren in de mediabibliotheek. Null zolang migratie 007 niet is uitgevoerd.
+     *
+     * @return array{visible: bool, archived: bool}|null visible: hangt aan minstens een zichtbare categorie
+     */
+    public function portfolioState(int $id): ?array
+    {
+        if (!Portfolio::hasItemArchive($this->pdo)) {
+            return null;
+        }
+        $statement = $this->pdo->prepare(
+            'SELECT p.portfolio_archived_at, (SELECT COUNT(*) FROM photo_category pc JOIN categories c ON c.id = pc.category_id '
+            . 'WHERE pc.photo_id = p.id AND c.is_visible = 1) AS visible_links FROM photos p WHERE p.id = ?'
+        );
+        $statement->execute([$id]);
+        $row = $statement->fetch(PDO::FETCH_ASSOC);
+        return !is_array($row) ? null : ['visible' => (int)$row['visible_links'] > 0, 'archived' => $row['portfolio_archived_at'] !== null];
+    }
+
+    /** Archiveert een portfolio-item of maakt het weer actief. Wijzigt alleen portfolio_archived_at. */
+    public function setPortfolioArchived(int $id, bool $archive): bool
+    {
+        if ($archive) {
+            $statement = $this->pdo->prepare('UPDATE photos SET portfolio_archived_at = ? WHERE id = ? AND portfolio_archived_at IS NULL');
+            $statement->execute([gmdate('Y-m-d H:i:s'), $id]);
+        } else {
+            $statement = $this->pdo->prepare('UPDATE photos SET portfolio_archived_at = NULL WHERE id = ? AND portfolio_archived_at IS NOT NULL');
+            $statement->execute([$id]);
+        }
         return $statement->rowCount() > 0;
     }
 

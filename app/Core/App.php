@@ -102,11 +102,15 @@ final class App
     /** Beheeromgeving (/beheer). De sessie wordt hier gestart, voordat er uitvoer is. */
     private static function admin(string $method, string $path, bool $isLocal): void
     {
-        $result = (new AdminController(Database::connection()))->handle($method, $path, $_GET, $_POST);
+        $result = (new AdminController(Database::connection()))->handle($method, $path, $_GET, $_POST, $_FILES);
 
         // Deze headers vervangen de algemene (bijvoorbeeld X-Frame-Options: DENY in plaats van SAMEORIGIN).
         foreach ((array)($result['headers'] ?? []) as $line) {
             header((string)$line);
+        }
+        if (isset($result['json'])) {
+            Response::json($result['json'], $result['status']);
+            return;
         }
         self::respond($result, $isLocal);
     }

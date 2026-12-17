@@ -159,7 +159,7 @@ final class ServiceAdmin
      */
     public function picker(array $get): array
     {
-        return (new MediaAdmin($this->pdo, $this->languages))->listing(['status' => 'actief'] + $get);
+        return (new MediaAdmin($this->pdo, $this->languages))->listing(['status' => 'actief'] + $get, MediaAdmin::overviewPerPage());
     }
 
     /** Is dit een dienst (van de dienstenpagina)? */

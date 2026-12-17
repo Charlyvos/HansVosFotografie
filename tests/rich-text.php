@@ -419,7 +419,7 @@ try {
     // Gewijzigd in milestone 2.1: naast het mediaoverzicht vraagt nu ook de pagina-editor een script aan (alleen als de pagina een
     // rich-textveld heeft). De oude telling (precies een 'scripts' =>) klopt daarom niet meer. De beveiliging die hij bedoelde wordt
     // nu direct getest: script-src staat op een plek in de code en connect-src alleen na een expliciete aanvraag (zie tests/rich-editor.php).
-    check('CSP-regels: scripts alleen voor pagina\'s die ze vragen (mediaoverzicht en pagina-editor met rich-textvelden), script-src op een plek in de code, connect-src alleen op verzoek', substr_count($ctrl, "'scripts' =>") === 2 && substr_count($ctrl, "script-src 'self'") === 1 && substr_count($ctrl, "connect-src 'self'") === 1 && substr_count($ctrl, "'connect' => true") === 1);
+    check('CSP-regels: scripts alleen voor pagina\'s die ze vragen (mediaoverzicht, portfolio, drie fotokiezers en pagina-editor met rich-textvelden), script-src op een plek in de code, connect-src alleen op verzoek', substr_count($ctrl, "'scripts' =>") === 6 && substr_count($ctrl, "script-src 'self'") === 1 && substr_count($ctrl, "connect-src 'self'") === 1 && substr_count($ctrl, "'connect' => true") === 5);
     check('Het dashboard, de pagina\'s en de diensten hebben nog steeds geen script-src', (static function () use ($ctl): bool {
         foreach (['/beheer/', '/beheer/paginas/', '/beheer/diensten/', '/beheer/media/1/'] as $url) {
             if (str_contains(implode("\n", $ctl->handle('GET', $url, [], [])['headers']), 'script-src')) {
@@ -439,7 +439,7 @@ try {
     }
     check('De publieke templates en partials gebruiken de sanitizer nog niet', $viewsClean);
     check('ServiceAdmin en de Content-schema\'s zijn niet aangeraakt: geen richtext-type in config/page_types.php; alleen PageAdmin kent Rich (ronde 2)', !str_contains((string)file_get_contents(base_path('config/page_types.php')), 'richtext') && str_contains((string)file_get_contents(base_path('app/Admin/PageAdmin.php')), 'Rich::') && !str_contains((string)file_get_contents(base_path('app/Admin/ServiceAdmin.php')), 'Rich::'));
-    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 006', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql']);
+    check('Er is geen nieuwe databasemigratie: alleen 001 tot en met 007', array_map('basename', glob(base_path('database/migrations/*.sql')) ?: []) === ['001_initial.sql', '002_cms_foundation.sql', '003_page_content.sql', '004_services_management.sql', '005_media_library.sql', '006_records.sql', '007_portfolio_archive.sql']);
     $source = (string)file_get_contents(base_path('app/Core/Rich.php'));
     check('De sanitizer gebruikt geen regex op HTML (alleen op tekens, schema\'s en witruimte) en geen onveilige functies', !str_contains($source, 'strip_tags($html') && !str_contains($source, 'eval(') && !str_contains($source, 'unserialize') && !str_contains($source, 'saveHTML') && !str_contains($source, 'preg_replace_callback'));
     // Gewijzigd in milestone 2.1: admin-rich.js bestaat nu (de editor). De bedoeling van de controle, geen dependencies en geen
