@@ -13,8 +13,8 @@ use PDOStatement;
 /**
  * Mediabeheer (mijlpaal 3b): overzicht, zoeken, filteren, detail, archiveren en terugzetten van de bestaande foto's.
  *
- * - De tabel photos blijft de enige bron. Uploaden gebeurt in App\Core\PhotoUploader; er is geen metadata-bewerking en geen verwijdering.
- * - Schrijft alleen archived_at en portfolio_archived_at. Archiveren en terugzetten raken geen bestanden, categorieen,
+ * - De tabel photos blijft de enige bron. Uploaden gebeurt in App\Core\PhotoUploader; titel en alt-tekst zijn per taal te bewerken; er is geen verwijdering.
+ * - Schrijft archived_at, portfolio_archived_at en in photo_translations alleen title en alt_text. Archiveren en terugzetten raken geen bestanden, categorieen,
  *   is_featured, featured_sort of updated_at aan: terugzetten brengt dus precies de oorspronkelijke gegevens terug.
  * - Actief betekent overal archived_at IS NULL, ook op de publieke site (App\Models\Portfolio).
  * - Alle SQL is vaste tekst met gebonden parameters (ook LIMIT en OFFSET, als integer). De enige dynamische tekst
@@ -37,6 +37,8 @@ final class MediaAdmin
     public const HOMEPAGE_LIMIT = 4;
 
     private const STATUSES = ['actief', 'gearchiveerd', 'alle'];
+    public const PHOTO_TITLE_MAX = 255;
+    public const PHOTO_ALT_MAX = 500;
 
     /**
      * Gedeelde voorwaarde voor telling en lijst. Parameters in deze volgorde:
@@ -95,7 +97,11 @@ final class MediaAdmin
         $page = $get['pagina'] ?? '';
         $page = is_string($page) && preg_match('/^[1-9][0-9]{0,5}$/', $page) === 1 ? (int)$page : 1;
 
-        return ['q' => self::searchText($get['zoek'] ?? ''), 'status' => $status, 'category' => $category, 'page' => $page];
+        $filters = ['q' => self::searchText($get['zoek'] ?? ''), 'status' => $status, 'category' => $category, 'page' => $page];
+        if (($get['teksten'] ?? '') === 'aandacht') {
+            $filters['texts'] = true;
+        }
+        return $filters;
     }
 
     private static function searchText(mixed $raw): string
@@ -120,6 +126,9 @@ final class MediaAdmin
         }
         if ($filters['status'] !== 'actief') {
             $query['status'] = $filters['status'];
+        }
+        if (!empty($filters['texts'])) {
+            $query['teksten'] = 'aandacht';
         }
         $page ??= $filters['page'];
         if ($page > 1) {
@@ -150,6 +159,11 @@ final class MediaAdmin
         $params = self::whereParams($filters);
         $where = $portfolio ? self::PORTFOLIO_WHERE : self::WHERE;
         $columns = $portfolio ? ', p.portfolio_archived_at ' : ' ';
+        if (!empty($filters['texts'])) {
+            // Alleen gehele getallen uit de database, dus veilig in de tekst van de query.
+            $ids = array_keys($this->textIssues());
+            $where .= $ids === [] ? ' AND 1 = 0' : ' AND p.id IN (' . implode(',', array_map('intval', $ids)) . ')';
+        }
 
         $statement = $this->pdo->prepare('SELECT COUNT(*) FROM photos p' . $where);
         self::bind($statement, $params);
@@ -279,7 +293,123 @@ final class MediaAdmin
         ];
     }
 
-    // ------------------------------------------------------------------ schrijven (alleen archived_at)
+    /**
+     * Actieve foto's waarvan een titel of alt-tekst aandacht vraagt. 'auto' is een alt-tekst die alleen de bestandsnaam herhaalt.
+     *
+     * @return array<int, list<array{lang: string, issue: string}>> foto-id => problemen (issue: title, alt of auto)
+     */
+    public function textIssues(): array
+    {
+        $texts = [];
+        foreach ($this->pdo->query('SELECT photo_id, lang, title, alt_text FROM photo_translations')->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $texts[(int)$row['photo_id']][(string)$row['lang']] = $row;
+        }
+        $out = [];
+        $photos = $this->pdo->query('SELECT id, file_key, original_filename FROM photos WHERE archived_at IS NULL ORDER BY id DESC');
+        foreach ($photos->fetchAll(PDO::FETCH_ASSOC) as $photo) {
+            $id = (int)$photo['id'];
+            foreach ($this->languages as $lang) {
+                $row = $texts[$id][$lang] ?? [];
+                if (trim((string)($row['title'] ?? '')) === '') {
+                    $out[$id][] = ['lang' => $lang, 'issue' => 'title'];
+                }
+                $alt = trim((string)($row['alt_text'] ?? ''));
+                if ($alt === '') {
+                    $out[$id][] = ['lang' => $lang, 'issue' => 'alt'];
+                } elseif (self::isFilenameText($alt, (string)($photo['original_filename'] ?? ''), (string)$photo['file_key'])) {
+                    $out[$id][] = ['lang' => $lang, 'issue' => 'auto'];
+                }
+            }
+        }
+        return $out;
+    }
+
+    public static function isFilenameText(string $text, string $originalName, string $key): bool
+    {
+        $plain = static fn(string $value): string => mb_strtolower((string)preg_replace('/[^\p{L}\p{N}]+/u', '', $value), 'UTF-8');
+        $needle = $plain($text);
+        $names = [pathinfo($originalName, PATHINFO_FILENAME), (string)preg_replace('/-[0-9a-f]{6,}$/', '', $key)];
+        foreach ($names as $name) {
+            if ($needle !== '' && $needle === $plain($name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ schrijven
+
+    /**
+     * Controleert titel en alt-tekst per taal. Een leeg veld mag: dan geldt op de website de Nederlandse tekst.
+     *
+     * @param array<string, mixed> $post velden title[taal] en alt[taal]
+     * @return array{values: array<string, array{title: string, alt: string}>, errors: list<string>}
+     */
+    public function validateTexts(array $post): array
+    {
+        $values = [];
+        $errors = [];
+        foreach ($this->languages as $lang) {
+            foreach (['title' => self::PHOTO_TITLE_MAX, 'alt' => self::PHOTO_ALT_MAX] as $field => $max) {
+                $raw = is_array($post[$field] ?? null) ? ($post[$field][$lang] ?? null) : null;
+                $label = ($field === 'title' ? 'Titel' : 'Alt-tekst') . ' (' . strtoupper($lang) . ')';
+                if (!is_string($raw) || !mb_check_encoding($raw, 'UTF-8')) {
+                    $errors[] = $label . ': ongeldige invoer.';
+                    continue;
+                }
+                $value = trim((string)preg_replace('/[\x00-\x1F\x7F]+/', ' ', $raw));
+                if (mb_strlen($value) > $max) {
+                    $errors[] = $label . ': hooguit ' . $max . ' tekens.';
+                }
+                $values[$lang][$field] = $value;
+            }
+        }
+        return ['values' => $values, 'errors' => $errors];
+    }
+
+    /**
+     * Slaat titel en alt-tekst op. Locatie, beschrijving, bestanden en koppelingen blijven ongewijzigd.
+     *
+     * @param array<string, array{title: string, alt: string}> $values resultaat van validateTexts() zonder fouten
+     * @return int aantal talen dat gewijzigd is
+     */
+    public function saveTexts(int $id, array $values): int
+    {
+        $select = $this->pdo->prepare('SELECT title, alt_text FROM photo_translations WHERE photo_id = ? AND lang = ?');
+        $insert = $this->pdo->prepare('INSERT INTO photo_translations (photo_id, lang, title, alt_text) VALUES (?, ?, ?, ?)');
+        $update = $this->pdo->prepare('UPDATE photo_translations SET title = ?, alt_text = ? WHERE photo_id = ? AND lang = ?');
+        $changed = 0;
+        $this->pdo->beginTransaction();
+        try {
+            foreach ($this->languages as $lang) {
+                if (!isset($values[$lang])) {
+                    continue;
+                }
+                ['title' => $title, 'alt' => $alt] = $values[$lang];
+                $select->execute([$id, $lang]);
+                $row = $select->fetch(PDO::FETCH_ASSOC);
+                $select->closeCursor();
+                if (!is_array($row)) {
+                    if ($title === '' && $alt === '') {
+                        continue;
+                    }
+                    $insert->execute([$id, $lang, $title ?: null, $alt ?: null]);
+                } elseif ((string)$row['title'] !== $title || (string)$row['alt_text'] !== $alt) {
+                    $update->execute([$title !== '' ? $title : null, $alt !== '' ? $alt : null, $id, $lang]);
+                } else {
+                    continue;
+                }
+                $changed++;
+            }
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+        return $changed;
+    }
 
     /** Archiveert een foto. @return bool false als hij al gearchiveerd was (of niet bestaat) */
     public function archive(int $id): bool

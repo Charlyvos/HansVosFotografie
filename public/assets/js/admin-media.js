@@ -41,6 +41,7 @@
         if (q !== '') { params.set('zoek', q); }
         if (/^[1-9][0-9]{0,9}$/.test(category)) { params.set('categorie', category); }
         if (status === 'gearchiveerd' || status === 'alle') { params.set('status', status); }
+        if (field('teksten') === 'aandacht') { params.set('teksten', 'aandacht'); }
         var query = params.toString();
         return form.getAttribute('action') + (query !== '' ? '?' + query : '');
     }

@@ -31,6 +31,9 @@ $lightboxLabels = [
         </div>
 
         <div class="portfolio__panels">
+<?php if ($tabs === []): ?>
+            <p class="portfolio__empty"><?= e(t('portfolio.empty')) ?></p>
+<?php endif; ?>
 <?php foreach ($tabs as $tab): ?>
             <section class="portfolio__panel" id="<?= e($tab['slug']) ?>" role="tabpanel" aria-labelledby="tab-<?= e($tab['slug']) ?>" data-panel="<?= e($tab['slug']) ?>">
                 <h2 class="portfolio__panel-title"><?= e($tab['title']) ?></h2>
@@ -42,13 +45,13 @@ $lightboxLabels = [
 <?php $full = image_largest($photo['image'] ?? null); ?>
                     <li class="masonry__item">
 <?php if ($full !== null): ?>
-                        <a class="masonry__link" href="<?= e($full['src']) ?>" data-lightbox data-srcset="<?= e($full['srcset']) ?>"<?= !empty($photo['width']) ? ' data-width="' . (int)$photo['width'] . '"' : '' ?><?= !empty($photo['height']) ? ' data-height="' . (int)$photo['height'] . '"' : '' ?> data-caption="<?= e((string)($photo['title'] ?? '')) ?>" aria-label="<?= e(sprintf(t('portfolio.lightbox.open'), (string)($photo['title'] ?? '') !== '' ? (string)$photo['title'] : (string)($photo['alt'] ?? ''))) ?>">
+                        <a class="masonry__link" href="<?= e($full['src']) ?>" data-lightbox data-srcset="<?= e($full['srcset']) ?>"<?= !empty($photo['width']) ? ' data-width="' . (int)$photo['width'] . '"' : '' ?><?= !empty($photo['height']) ? ' data-height="' . (int)$photo['height'] . '"' : '' ?> data-caption="<?= e((string)($photo['title'] ?? '')) ?>" data-alt="<?= e((string)($photo['alt'] ?? '')) ?>" aria-label="<?= e(sprintf(t('portfolio.lightbox.open'), (string)($photo['title'] ?? '') !== '' ? (string)$photo['title'] : (string)($photo['alt'] ?? ''))) ?>">
 <?php endif; ?>
                         <?= partial('photo', [
                             'image' => $photo['image'],
                             'slot' => $photo['slot'],
                             'label' => $photo['label'],
-                            'alt' => $full !== null ? '' : $photo['alt'],
+                            'alt' => $photo['alt'],
                             'ratio' => $photo['ratio'] ?? '3 / 2',
                             'sizes' => '(min-width: 62em) 30vw, (min-width: 36em) 48vw, 100vw',
                         ]) ?>

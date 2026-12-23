@@ -11,6 +11,14 @@ $link = static fn(int $target): string => \App\Admin\MediaAdmin::url($filters, $
     <p class="message message--ok" role="status"><?= e($flash) ?></p>
 <?php endif; ?>
 
+<?php if (!empty($orderCategories)): ?>
+    <p>Volgorde aanpassen:
+<?php foreach ($orderCategories as $category): ?>
+        <a class="btn btn--small btn--ghost" href="/beheer/portfolio/volgorde/<?= (int)$category['id'] ?>/"><?= e($category['titles']['nl'] ?? '') ?><?= $category['visible'] ? '' : ' (verborgen)' ?></a>
+<?php endforeach; ?>
+    </p>
+<?php endif; ?>
+
 <?= \App\Core\View::render('admin/filters', ['action' => '/beheer/portfolio/', 'filters' => $filters, 'categories' => $categories, 'statuses' => ['actief' => 'Actief', 'gearchiveerd' => 'Gearchiveerd', 'alle' => 'Alle']], null) ?>
 
 <div data-media-results>

@@ -558,14 +558,17 @@ try {
         $written[] = $table . '.' . (str_contains($updates[2][$n], ',') ? '?' : strtok($updates[2][$n], ' '));
     }
     sort($written);
-    check('De enige schrijfacties zijn UPDATE\'s die uitsluitend archived_at of portfolio_archived_at zetten', $written === ['photos.archived_at', 'photos.archived_at', 'photos.portfolio_archived_at', 'photos.portfolio_archived_at']);
+    // Uitgebreid met het bewerken van titel en alt-tekst: daarnaast alleen photo_translations (title, alt_text).
+    check('De enige schrijfacties zijn archived_at, portfolio_archived_at en titel/alt-tekst in photo_translations', $written === ['photo_translations.?', 'photos.archived_at', 'photos.archived_at', 'photos.portfolio_archived_at', 'photos.portfolio_archived_at']
+        && str_contains($source, 'UPDATE photo_translations SET title = ?, alt_text = ? WHERE'));
     $forbidden = [];
     foreach (['unlink(', 'rename(', 'file_put_contents(', 'copy(', 'rmdir(', 'mkdir(', 'fopen(', 'move_uploaded_file', '$_FILES', '$_GET', '$_POST', 'DELETE FROM', 'DROP ', 'INSERT ', 'TRUNCATE', 'ALTER '] as $needle) {
-        if (str_contains($source, $needle)) {
+        // De enige toegestane INSERT: een ontbrekende vertaling van titel en alt-tekst.
+        if (str_contains(str_replace('INSERT INTO photo_translations (photo_id, lang, title, alt_text)', '', $source), $needle)) {
             $forbidden[] = $needle;
         }
     }
-    check('MediaAdmin verwijdert, schrijft en uploadt geen bestanden en verwijdert of voegt geen rijen toe' . ($forbidden !== [] ? ': ' . implode(', ', $forbidden) : ''), $forbidden === []);
+    check('MediaAdmin verwijdert, schrijft en uploadt geen bestanden en verwijdert geen rijen en voegt alleen vertalingen toe' . ($forbidden !== [] ? ': ' . implode(', ', $forbidden) : ''), $forbidden === []);
 
     $publicQueries = [];
     foreach (array_merge(glob(base_path('app/Controllers/*.php')) ?: [], glob(base_path('app/Models/*.php')) ?: [], glob(base_path('app/Views/pages/*.php')) ?: [], glob(base_path('app/Views/partials/*.php')) ?: []) as $file) {

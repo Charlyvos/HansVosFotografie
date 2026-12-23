@@ -17,7 +17,7 @@ $statuses = ['actief' => 'Actief', 'gearchiveerd' => 'Gearchiveerd', 'alle' => '
 
 <?= \App\Core\View::render('admin/upload-panel', ['categories' => $categories], null) ?>
 
-<?= \App\Core\View::render('admin/filters', ['action' => '/beheer/media/', 'filters' => $filters, 'categories' => $categories, 'statuses' => $statuses], null) ?>
+<?= \App\Core\View::render('admin/filters', ['action' => '/beheer/media/', 'filters' => $filters, 'categories' => $categories, 'statuses' => $statuses, 'textFilter' => true], null) ?>
 
 <div data-media-results>
 <?php if ($total === 0): ?>

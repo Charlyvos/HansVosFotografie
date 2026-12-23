@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Admin;
 
 use App\Core\Config;
+use App\Core\Order;
 use App\Core\Csrf;
 use App\Core\Rich;
 use App\Core\RateLimiter;
@@ -139,7 +140,8 @@ final class AdminController
         if ($this->auth->user() === null) {
             return $this->redirect(302, self::BASE . 'inloggen/');
         }
-        return $this->page('dashboard', ['title' => 'Beheer']);
+        $dashboard = new Dashboard($this->pdo, $this->languages());
+        return $this->page('dashboard', ['title' => 'Beheer'] + $dashboard->data());
     }
 
     /**
@@ -690,11 +692,14 @@ final class AdminController
         $id = (int)$segments[0];
 
         if ($count === 2) {
-            if ($segments[1] !== 'actie' && $segments[1] !== 'categorieen') {
+            if (!in_array($segments[1], ['actie', 'categorieen', 'teksten'], true)) {
                 return $this->mediaNotFound();
             }
             if ($method !== 'POST') {
                 return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/' . $id . '/', 'Naar de foto');
+            }
+            if ($segments[1] === 'teksten') {
+                return $this->mediaTexts($admin, $id, $post, (int)$user['id']);
             }
             return $segments[1] === 'categorieen'
                 ? $this->mediaCategories($id, $post, (int)$user['id'])
@@ -704,6 +709,15 @@ final class AdminController
         if ($method !== 'GET') {
             return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/' . $id . '/', 'Naar de foto');
         }
+        return $this->mediaDetail($admin, $id);
+    }
+
+    /**
+     * @param array<string, array{title: string, alt: string}> $old ingevoerde teksten na een fout
+     * @param list<string> $errors
+     */
+    private function mediaDetail(MediaAdmin $admin, int $id, array $old = [], array $errors = [], int $status = 200): array
+    {
         $photo = $admin->find($id);
         if ($photo === null) {
             return $this->mediaNotFound();
@@ -717,7 +731,33 @@ final class AdminController
             'assignable' => $categoryAdmin->assignable(),
             'linked' => $categoryAdmin->photoCategoryIds($id),
             'flash' => (string)Session::pull('flash_media', ''),
-        ]);
+            'old' => $old,
+            'errors' => $errors,
+        ], $status);
+    }
+
+    /** Titel en alt-tekst per taal opslaan. @param array<string, mixed> $post */
+    private function mediaTexts(MediaAdmin $admin, int $id, array $post, int $userId): array
+    {
+        $back = self::BASE . 'media/' . $id . '/';
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $back, 'Terug naar de foto');
+        }
+        $result = $admin->validateTexts($post);
+        if ($result['errors'] !== []) {
+            return $this->mediaDetail($admin, $id, $result['values'], $result['errors'], 422);
+        }
+        try {
+            $changed = $admin->saveTexts($id, $result['values']);
+        } catch (Throwable $e) {
+            error_log('Mediabeheer teksten: ' . $e->getMessage());
+            return $this->mediaDetail($admin, $id, $result['values'], ['Opslaan is mislukt. Er is niets gewijzigd.'], 500);
+        }
+        if ($changed > 0) {
+            $this->log($userId, 'photo_texts', (string)$id);
+        }
+        Session::set('flash_media', $changed > 0 ? 'De titel en alt-tekst zijn opgeslagen.' : 'Er waren geen wijzigingen om op te slaan.');
+        return $this->redirect(303, $back);
     }
 
     /**
@@ -828,6 +868,9 @@ final class AdminController
             return $this->notice(409, 'Database nog niet bijgewerkt', 'Voer eerst migratie 007 uit (zie de installatie-instructies). Er is niets gewijzigd.', self::BASE, 'Naar het beheer');
         }
 
+        if (($segments[0] ?? '') === 'volgorde') {
+            return $this->portfolioOrder($method, array_slice($segments, 1), $post, (int)$user['id']);
+        }
         if ($segments === []) {
             if ($method !== 'GET') {
                 return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar het portfolio');
@@ -835,6 +878,7 @@ final class AdminController
             $list = $admin->listing($get, MediaAdmin::overviewPerPage(), true);
             return $this->page('portfolio', $list + [
                 'title' => 'Portfolio',
+                'orderCategories' => array_values(array_filter((new CategoryAdmin($this->pdo, $this->languages()))->overview(), static fn(array $c): bool => !$c['locked'])),
                 'scripts' => ['admin-media.js'],
                 'connect' => true,
                 'flash' => (string)Session::pull('flash_portfolio', ''),
@@ -871,6 +915,50 @@ final class AdminController
             $message = 'De actie is mislukt. Er is niets gewijzigd.';
         }
         Session::set($fromMedia ? 'flash_media' : 'flash_portfolio', $message);
+        return $this->redirect(303, $back);
+    }
+
+    /**
+     * Volgorde van de foto's binnen een categorie.
+     *
+     * @param list<string> $segments [categorie-id]
+     * @param array<string, mixed> $post
+     */
+    private function portfolioOrder(string $method, array $segments, array $post, int $userId): array
+    {
+        $admin = new CategoryAdmin($this->pdo, $this->languages());
+        $base = self::BASE . 'portfolio/';
+        $category = count($segments) === 1 && preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) === 1 ? $admin->find((int)$segments[0]) : null;
+        if ($category === null || $category['locked']) {
+            return $this->notice(404, 'Categorie niet gevonden', 'Deze categorie bestaat niet.', $base, 'Naar het portfolio');
+        }
+        $back = $base . 'volgorde/' . $category['id'] . '/';
+        if ($method !== 'POST') {
+            return $this->page('portfolio-order', [
+                'title' => 'Volgorde',
+                'category' => $category,
+                'photos' => $admin->orderedPhotos($category['id']),
+                'scripts' => ['admin-sort.js'],
+                'flash' => (string)Session::pull('flash_order', ''),
+            ]);
+        }
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $back, 'Terug naar de volgorde');
+        }
+        $ids = Order::fromPost($post);
+        if ($ids === null) {
+            return $this->notice(422, 'Ongeldige volgorde', 'De volgorde is ongeldig. Er is niets gewijzigd.', $back, 'Terug naar de volgorde');
+        }
+        try {
+            $admin->reorderPhotos($category['id'], $ids);
+        } catch (DomainException $e) {
+            return $this->notice(409, 'Niet opgeslagen', $e->getMessage(), $back, 'Terug naar de volgorde');
+        } catch (Throwable $e) {
+            error_log('Portfoliovolgorde: ' . $e->getMessage());
+            return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd.', $back, 'Terug naar de volgorde');
+        }
+        $this->log($userId, 'portfolio_order', (string)$category['id']);
+        Session::set('flash_order', 'De volgorde is opgeslagen.');
         return $this->redirect(303, $back);
     }
 
@@ -1037,7 +1125,32 @@ final class AdminController
                 'rows' => $admin->overview(),
                 'languages' => $admin->languages(),
                 'flash' => (string)Session::pull('flash_category', ''),
+                'scripts' => ['admin-sort.js'],
             ]);
+        }
+
+        if ($count === 1 && $segments[0] === 'volgorde') {
+            if ($method !== 'POST') {
+                return $this->redirect(302, $base);
+            }
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $base, 'Terug naar de categorieën');
+            }
+            $ids = Order::fromPost($post);
+            if ($ids === null) {
+                return $this->notice(422, 'Ongeldige volgorde', 'De volgorde is ongeldig. Er is niets gewijzigd.', $base, 'Terug naar de categorieën');
+            }
+            try {
+                $admin->reorder($ids);
+            } catch (DomainException $e) {
+                return $this->notice(409, 'Niet opgeslagen', $e->getMessage(), $base, 'Terug naar de categorieën');
+            } catch (Throwable $e) {
+                error_log('Categoriebeheer volgorde: ' . $e->getMessage());
+                return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd.', $base, 'Terug naar de categorieën');
+            }
+            $this->log($userId, 'category_order', '');
+            Session::set('flash_category', 'De volgorde is opgeslagen.');
+            return $this->redirect(303, $base);
         }
 
         if ($count === 1 && $segments[0] === 'nieuw') {
@@ -1069,6 +1182,31 @@ final class AdminController
         $category = $admin->find($id);
         if ($category === null) {
             return $this->notice(404, 'Categorie niet gevonden', 'Deze categorie bestaat niet.', $base, 'Naar de categorieën');
+        }
+
+        if ($count === 2 && $segments[1] === 'zichtbaarheid') {
+            if ($method !== 'POST') {
+                return $this->redirect(302, $base);
+            }
+            if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+                return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $base, 'Terug naar de categorieën');
+            }
+            $visible = self::str($post, 'zichtbaar');
+            if ($visible !== '0' && $visible !== '1') {
+                return $this->notice(422, 'Onbekende actie', 'Deze actie bestaat niet.', $base, 'Terug naar de categorieën');
+            }
+            try {
+                if ($admin->setVisible($id, $visible === '1')) {
+                    $this->log($userId, $visible === '1' ? 'category_shown' : 'category_hidden', (string)$id);
+                    Session::set('flash_category', $visible === '1' ? 'De categorie is zichtbaar op de website.' : 'De categorie is verborgen. Foto\'s en koppelingen zijn bewaard.');
+                }
+            } catch (DomainException $e) {
+                return $this->notice(403, 'Niet gewijzigd', $e->getMessage(), $base, 'Terug naar de categorieën');
+            } catch (Throwable $e) {
+                error_log('Categoriebeheer zichtbaarheid: ' . $e->getMessage());
+                return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd.', $base, 'Terug naar de categorieën');
+            }
+            return $this->redirect(303, $base);
         }
 
         if ($count === 2) {

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Admin;
 
+use App\Core\Order;
 use App\Models\Services;
 use DomainException;
 use PDO;
@@ -18,14 +19,19 @@ use Throwable;
  *   tabblad, #slug) wordt per taal afgeleid van de naam en is uniek per taal.
  * - Aanpassen: alleen de namen. De slug blijft gelijk, zodat bestaande links (/portfolio/#slug) en oude URL's blijven werken.
  * - Verwijderen: alleen als er geen enkele foto aan gekoppeld is (ook geen gearchiveerde). Foto's en koppelingen gaan nooit verloren.
- * - Verborgen categorieen (categories.is_visible = 0, nu alleen websitebeelden van de import) zijn vergrendeld: ze blijven verborgen,
- *   worden niet gewijzigd en niet verwijderd, want de import herkent ze op hun slug.
- * - Foto's koppelen aan zichtbare categorieen kan per foto (setPhotoCategories). Koppelingen met verborgen categorieen blijven daarbij onaangeroerd.
+ * - Zichtbaarheid (categories.is_visible) en volgorde (categories.sort_order) zijn instelbaar. Verbergen geldt voor de publieke
+ *   site; koppelingen en foto's blijven ongewijzigd. Dat is iets anders dan een gearchiveerde foto.
+ * - De systeemcategorie websitebeelden (herkend aan de slug, zoals de import dat doet) is vergrendeld: niet zichtbaar te maken,
+ *   niet te hernoemen en niet te verwijderen.
+ * - De volgorde van foto's binnen een categorie staat in photo_category.sort_order.
+ * - Foto's koppelen aan categorieen kan per foto (setPhotoCategories).
  * - Alle SQL is vaste tekst met prepared statements, standaard-SQL (SQLite en MySQL). Schrijven is alles of niets (transactie).
  */
 final class CategoryAdmin
 {
     public const TITLE_MAX = 120;
+    /** Slugs van de categorie voor website-afbeeldingen (zie App\Core\PhotoImporter). */
+    public const SYSTEM_SLUGS = ['websitebeelden', 'website-images'];
 
     /** @param list<string> $languages */
     public function __construct(private PDO $pdo, private array $languages = ['nl', 'en'])
@@ -76,8 +82,8 @@ final class CategoryAdmin
             $out[] = [
                 'id' => $id,
                 'visible' => $visible,
-                'locked' => !$visible,
-                'deletable' => $visible && $total === 0,
+                'locked' => $system = array_intersect($slugs[$id] ?? [], self::SYSTEM_SLUGS) !== [],
+                'deletable' => !$system && $total === 0,
                 'titles' => $titles[$id] ?? [],
                 'slugs' => $slugs[$id] ?? [],
                 'photos' => $total,
@@ -248,6 +254,118 @@ final class CategoryAdmin
             // Expliciet, ook zonder foreign keys: eerst de vertalingen, dan de categorie.
             $this->pdo->prepare('DELETE FROM category_translations WHERE category_id = ?')->execute([$id]);
             $this->pdo->prepare('DELETE FROM categories WHERE id = ?')->execute([$id]);
+            $this->pdo->commit();
+        } catch (Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    // ------------------------------------------------------------------ volgorde en zichtbaarheid
+
+    /**
+     * Toont of verbergt een categorie op de publieke site. Alleen is_visible verandert.
+     *
+     * @return bool false als de categorie al zo stond
+     * @throws DomainException als de categorie niet bestaat, of de websitebeelden zichtbaar gemaakt zouden worden
+     */
+    public function setVisible(int $id, bool $visible): bool
+    {
+        $category = $this->find($id);
+        if ($category === null) {
+            throw new DomainException('Deze categorie bestaat niet.');
+        }
+        if ($visible && $category['locked']) {
+            throw new DomainException('De categorie voor website-afbeeldingen blijft altijd verborgen.');
+        }
+        if ($category['visible'] === $visible) {
+            return false;
+        }
+        $this->pdo->prepare('UPDATE categories SET is_visible = ?, updated_at = ? WHERE id = ?')
+            ->execute([$visible ? 1 : 0, gmdate('Y-m-d H:i:s'), $id]);
+        return true;
+    }
+
+    /**
+     * @param list<int> $ids alle categorie-id's in de gewenste volgorde
+     * @throws DomainException als de lijst niet (meer) overeenkomt met de database
+     */
+    public function reorder(array $ids): void
+    {
+        $current = array_column($this->overview(), 'id');
+        if (!Order::sameSet($current, $ids)) {
+            throw new DomainException('De categorieën zijn intussen gewijzigd. Laad de pagina opnieuw.');
+        }
+        $this->transaction(function () use ($ids): void {
+            $update = $this->pdo->prepare('UPDATE categories SET sort_order = ? WHERE id = ?');
+            foreach ($ids as $n => $id) {
+                $update->execute([($n + 1) * 10, $id]);
+            }
+        });
+    }
+
+    /**
+     * De foto's van een categorie die op de portfoliopagina staan, in de huidige volgorde.
+     *
+     * @return list<array{id: int, name: string, thumb: array<string, mixed>|null}>
+     */
+    public function orderedPhotos(int $categoryId): array
+    {
+        $statement = $this->pdo->prepare(
+            'SELECT p.id, p.file_key, p.original_filename, p.variants FROM photo_category pc JOIN photos p ON p.id = pc.photo_id '
+            . 'WHERE pc.category_id = ? AND p.archived_at IS NULL AND p.portfolio_archived_at IS NULL ORDER BY pc.sort_order, p.id'
+        );
+        $statement->execute([$categoryId]);
+        $out = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $name = trim((string)($row['original_filename'] ?? ''));
+            $out[] = [
+                'id' => (int)$row['id'],
+                'name' => $name !== '' ? $name : (string)$row['file_key'],
+                'thumb' => MediaAdmin::variant($row['variants'] ?? null, 480),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * Slaat de volgorde van de actieve foto's binnen een categorie op. Gearchiveerde foto's houden hun plek in de reeks,
+     * zodat ze na terugzetten weer daar staan. Raakt alleen photo_category.sort_order van deze categorie.
+     *
+     * @param list<int> $ids
+     * @throws DomainException als de lijst niet (meer) overeenkomt met de database
+     */
+    public function reorderPhotos(int $categoryId, array $ids): void
+    {
+        $active = array_column($this->orderedPhotos($categoryId), 'id');
+        if (!Order::sameSet($active, $ids)) {
+            throw new DomainException('De foto\'s in deze categorie zijn intussen gewijzigd. Laad de pagina opnieuw.');
+        }
+        $statement = $this->pdo->prepare('SELECT photo_id FROM photo_category WHERE category_id = ? ORDER BY sort_order, photo_id');
+        $statement->execute([$categoryId]);
+        $all = array_map('intval', $statement->fetchAll(PDO::FETCH_COLUMN));
+        $isActive = array_flip($active);
+        $next = 0;
+        foreach ($all as $n => $photoId) {
+            if (isset($isActive[$photoId])) {
+                $all[$n] = $ids[$next++];
+            }
+        }
+        $this->transaction(function () use ($categoryId, $all): void {
+            $update = $this->pdo->prepare('UPDATE photo_category SET sort_order = ? WHERE category_id = ? AND photo_id = ?');
+            foreach ($all as $n => $photoId) {
+                $update->execute([$n + 1, $categoryId, $photoId]);
+            }
+        });
+    }
+
+    private function transaction(callable $work): void
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $work();
             $this->pdo->commit();
         } catch (Throwable $e) {
             if ($this->pdo->inTransaction()) {

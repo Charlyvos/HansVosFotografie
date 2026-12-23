@@ -80,7 +80,7 @@ final class Services
         }
 
         // De foto's van de diensten (een query, via Portfolio: de enige plek die foto's voor de publieke site leest).
-        $images = Portfolio::images(array_map(static fn(array $row): int => (int)($row['media_id'] ?? 0), $rows), Content::pdo());
+        $images = Portfolio::images(array_map(static fn(array $row): int => (int)($row['media_id'] ?? 0), $rows), Content::pdo(), $lang);
 
         $list = [];
         foreach ($rows as $row) {

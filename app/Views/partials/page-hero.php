@@ -11,7 +11,7 @@ $slotLabel = $slotLabel ?? '';
 <section class="page-hero<?= $slot !== '' ? ' page-hero--photo' : '' ?>">
 <?php if ($slot !== ''): ?>
     <div class="page-hero__media" aria-hidden="true">
-        <?= partial('photo', ['slot' => $slot, 'label' => $slotLabel, 'alt' => '', 'eager' => true]) ?>
+        <?= partial('photo', ['slot' => $slot, 'decorative' => true, 'label' => $slotLabel, 'alt' => '', 'eager' => true]) ?>
     </div>
 <?php endif; ?>
     <div class="container page-hero__inner">

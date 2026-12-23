@@ -67,14 +67,17 @@ final class PageImages
         $out = [];
         try {
             $statement = Content::pdo()->prepare(
-                'SELECT g.page_key, c.field_key, p.variants, p.width, p.height '
+                'SELECT g.page_key, c.field_key, c.media_id, p.variants, p.width, p.height '
                 . 'FROM page_content c '
                 . 'JOIN pages g ON g.id = c.page_id '
                 . 'JOIN photos p ON p.id = c.media_id '
                 . "WHERE c.lang = ? AND c.field_type = 'image' AND p.archived_at IS NULL"
             );
             $statement->execute([$lang]);
-            foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+            $ids = array_values(array_unique(array_map(static fn(array $r): int => (int)$r['media_id'], $rows)));
+            $alts = Portfolio::altTexts(Content::pdo(), $ids, $lang);
+            foreach ($rows as $row) {
                 $key = (string)$row['field_key'];
                 if (!str_starts_with($key, self::PREFIX)) {
                     continue;
@@ -87,7 +90,7 @@ final class PageImages
                 $height = isset($row['height']) ? (int)$row['height'] : null;
                 $image = Portfolio::image((string)($row['variants'] ?? ''), $width, $height);
                 if ($image !== null) {
-                    $out[$slot] = $image;
+                    $out[$slot] = $image + (isset($alts[(int)$row['media_id']]) ? ['alt' => $alts[(int)$row['media_id']]] : []);
                 }
             }
         } catch (Throwable) {

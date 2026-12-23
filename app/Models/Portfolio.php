@@ -49,7 +49,7 @@ final class Portfolio
     public static function categories(string $lang, bool $withCover = false, ?PDO $pdo = null): array
     {
         $rows = self::dbCategories($pdo);
-        if ($rows === []) {
+        if ($rows === [] && !self::hasCategories($pdo)) {
             return self::placeholderCategories($lang);
         }
 
@@ -193,6 +193,20 @@ final class Portfolio
 
     // ------------------------------------------------------------------ database
 
+    /** Zijn er eigen categorieen (ook verborgen; websitebeelden telt niet)? Dan nooit terugvallen op de voorbeeldlijst. */
+    private static function hasCategories(?PDO $pdo): bool
+    {
+        try {
+            $pdo ??= Database::connection();
+            return (int)$pdo->query(
+                "SELECT COUNT(*) FROM categories c WHERE NOT EXISTS (SELECT 1 FROM category_translations t "
+                . "WHERE t.category_id = c.id AND t.slug IN ('websitebeelden', 'website-images'))"
+            )->fetchColumn() > 0;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     /** @return list<array{id: int, titles: array<string, string>, slugs: array<string, string>}> */
     private static function dbCategories(?PDO $pdo): array
     {
@@ -283,7 +297,7 @@ final class Portfolio
      * @param list<int> $ids
      * @return array<int, array{src: string, srcset: string, width: int|null, height: int|null}> foto-id => afbeelding
      */
-    public static function images(array $ids, ?PDO $pdo = null): array
+    public static function images(array $ids, ?PDO $pdo = null, string $lang = 'nl'): array
     {
         $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
         if ($ids === []) {
@@ -297,6 +311,7 @@ final class Portfolio
             );
             $statement->execute($ids);
             $rows = $statement->fetchAll();
+            $alts = self::altTexts($pdo, $ids, $lang);
         } catch (Throwable) {
             return [];
         }
@@ -309,10 +324,34 @@ final class Portfolio
                 isset($row['height']) ? (int)$row['height'] : null
             );
             if ($image !== null) {
-                $out[(int)$row['id']] = $image;
+                $out[(int)$row['id']] = $image + (isset($alts[(int)$row['id']]) ? ['alt' => $alts[(int)$row['id']]] : []);
             }
         }
         return $out;
+    }
+
+    /**
+     * Ingevulde alt-teksten in deze taal, anders Nederlands. Foto's zonder alt-tekst ontbreken.
+     *
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    public static function altTexts(PDO $pdo, array $ids, string $lang): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $statement = $pdo->prepare(
+            'SELECT photo_id, lang, alt_text FROM photo_translations WHERE photo_id IN (' . implode(', ', array_fill(0, count($ids), '?')) . ')'
+        );
+        $statement->execute(array_values($ids));
+        $byLang = [];
+        foreach ($statement->fetchAll() as $row) {
+            if (trim((string)$row['alt_text']) !== '') {
+                $byLang[(string)$row['lang']][(int)$row['photo_id']] = (string)$row['alt_text'];
+            }
+        }
+        return ($byLang[$lang] ?? []) + ($byLang['nl'] ?? []);
     }
 
     /** @return array{src: string, srcset: string, width: int|null, height: int|null}|null */

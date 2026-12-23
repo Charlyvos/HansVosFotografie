@@ -39,11 +39,39 @@ $action = $archived ? 'restore' : 'archive';
                 <dt>Toegevoegd</dt><dd><?= $photo['createdAt'] !== '' ? e($photo['createdAt']) : '–' ?></dd>
                 <dt>Status</dt><dd><?= $archived ? 'Gearchiveerd' : 'Actief' ?></dd>
 <?php foreach ($photo['texts'] as $code => $text): ?>
-                <dt>Titel (<?= e($names[$code] ?? strtoupper($code)) ?>)</dt><dd><?= $text['title'] !== '' ? e($text['title']) : '–' ?></dd>
-                <dt>Alt-tekst (<?= e($names[$code] ?? strtoupper($code)) ?>)</dt><dd><?= $text['alt'] !== '' ? e($text['alt']) : '–' ?></dd>
-                <dt>Locatie (<?= e($names[$code] ?? strtoupper($code)) ?>)</dt><dd><?= $text['location'] !== '' ? e($text['location']) : '–' ?></dd>
+<?php if ($text['location'] !== ''): ?>
+                <dt>Locatie (<?= e($names[$code] ?? strtoupper($code)) ?>)</dt><dd><?= e($text['location']) ?></dd>
+<?php endif; ?>
 <?php endforeach; ?>
             </dl>
+
+            <h2 id="teksten">Titel en alt-tekst</h2>
+<?php foreach (($errors ?? []) as $error): ?>
+            <p class="message message--error" role="alert"><?= e($error) ?></p>
+<?php endforeach; ?>
+            <p class="hint">De titel staat bij de foto in de lightbox. De alt-tekst beschrijft wat er te zien is, voor schermlezers en zoekmachines. Een leeg Engels veld toont de Nederlandse tekst.</p>
+            <form method="post" action="/beheer/media/<?= (int)$photo['id'] ?>/teksten/" class="editor">
+                <?= \App\Core\Csrf::field() ?>
+<?php foreach ($photo['texts'] as $code => $text): ?>
+<?php $title = $old[$code]['title'] ?? $text['title']; $alt = $old[$code]['alt'] ?? $text['alt']; ?>
+                <fieldset>
+                    <legend><?= e($names[$code] ?? strtoupper($code)) ?></legend>
+                    <label for="title-<?= e($code) ?>">Titel</label>
+                    <input id="title-<?= e($code) ?>" name="title[<?= e($code) ?>]" type="text" maxlength="<?= \App\Admin\MediaAdmin::PHOTO_TITLE_MAX ?>" value="<?= e($title) ?>">
+<?php if ($title === ''): ?>
+                    <p class="field-warn">Titel ontbreekt.</p>
+<?php endif; ?>
+                    <label for="alt-<?= e($code) ?>">Alt-tekst</label>
+                    <input id="alt-<?= e($code) ?>" name="alt[<?= e($code) ?>]" type="text" maxlength="<?= \App\Admin\MediaAdmin::PHOTO_ALT_MAX ?>" value="<?= e($alt) ?>">
+<?php if ($alt === ''): ?>
+                    <p class="field-warn">Alt-tekst ontbreekt.</p>
+<?php elseif (\App\Admin\MediaAdmin::isFilenameText($alt, (string)$photo['originalName'], $photo['key'])): ?>
+                    <p class="field-warn">Deze alt-tekst komt uit de bestandsnaam. Beschrijf wat er op de foto staat.</p>
+<?php endif; ?>
+                </fieldset>
+<?php endforeach; ?>
+                <div class="actions"><button class="btn btn--small" type="submit">Teksten opslaan</button></div>
+            </form>
 
             <h2>Gebruik op de website</h2>
             <h3>Categorieën</h3>
@@ -95,7 +123,7 @@ $action = $archived ? 'restore' : 'archive';
 <?php if ($assignable === []): ?>
             <p>Er zijn nog geen categorieën. <a href="/beheer/categorieen/nieuw/">Categorie toevoegen</a></p>
 <?php else: ?>
-            <p class="hint">Vink de categorieën aan waarin deze foto op de portfoliopagina staat. Er wordt niets verwijderd; alleen de koppeling verandert. Koppelingen met verborgen categorieën blijven zoals ze zijn.</p>
+            <p class="hint">Vink de categorieën aan waarin deze foto staat. Er wordt niets verwijderd; alleen de koppeling verandert. Foto's in een verborgen categorie staan daar niet op de website.</p>
             <form method="post" action="/beheer/media/<?= (int)$photo['id'] ?>/categorieen/" class="editor">
                 <?= \App\Core\Csrf::field() ?>
                 <fieldset>

@@ -84,7 +84,7 @@
         var item = items[index];
         box.classList.add('is-loading');
         img.onload = img.onerror = function () { box.classList.remove('is-loading'); };
-        img.alt = item.caption;
+        img.alt = item.alt || item.caption;
         if (item.srcset) { img.setAttribute('srcset', item.srcset); img.setAttribute('sizes', '100vw'); } else { img.removeAttribute('srcset'); img.removeAttribute('sizes'); }
         if (item.width) { img.setAttribute('width', item.width); } else { img.removeAttribute('width'); }
         if (item.height) { img.setAttribute('height', item.height); } else { img.removeAttribute('height'); }
@@ -107,7 +107,8 @@
                 srcset: a.getAttribute('data-srcset') || '',
                 width: a.getAttribute('data-width') || '',
                 height: a.getAttribute('data-height') || '',
-                caption: a.getAttribute('data-caption') || ''
+                caption: a.getAttribute('data-caption') || '',
+                alt: a.getAttribute('data-alt') || ''
             };
         });
         if (!box) { build(); }

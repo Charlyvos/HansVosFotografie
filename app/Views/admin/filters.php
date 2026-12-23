@@ -29,6 +29,15 @@
             </select>
         </div>
 <?php endif; ?>
+<?php if (!empty($textFilter)): ?>
+        <div class="filters__field">
+            <label for="teksten">Teksten</label>
+            <select id="teksten" name="teksten">
+                <option value="">Alle foto's</option>
+                <option value="aandacht"<?= !empty($filters['texts']) ? ' selected' : '' ?>>Titel of alt-tekst nakijken</option>
+            </select>
+        </div>
+<?php endif; ?>
         <div class="filters__actions">
             <noscript><button class="btn btn--small" type="submit">Filteren</button></noscript>
             <a class="link-button" href="<?= e($action) ?>">Wissen</a>

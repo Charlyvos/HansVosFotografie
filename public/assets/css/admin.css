@@ -227,4 +227,15 @@ select:focus { outline: none; border-color: var(--ink); }
 .upload__list .is-error { color: var(--error); }
 .upload__list .is-ok { color: var(--ok); }
 .upload progress { width: 100%; }
-ul.media-grid { padding: 0; list-style: none; }
+ul.media-grid, ol.media-grid { padding: 0; list-style: none; }
+
+/* ---------- dashboard, fototeksten en volgorde ---------- */
+
+.dash-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .75rem; padding: 0; list-style: none; }
+.dash-stats a { display: block; height: 100%; padding: .75rem 1rem; text-decoration: none; border: 1px solid var(--line); }
+.dash-stats strong { display: block; font-size: 1.5rem; font-weight: 500; }
+.dash-issues li { margin-bottom: .5rem; }
+.dash-issues__item { display: inline-block; margin-left: .6rem; font-size: .8125rem; color: var(--muted); }
+.field-warn { margin: 0; font-size: .8125rem; color: var(--error); }
+[data-sort-item][draggable="true"] { cursor: move; }
+.sort-buttons { display: flex; gap: .35rem; margin-top: .35rem; }

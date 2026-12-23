@@ -13,7 +13,7 @@ $facts = [
 ?>
 <section class="hero" aria-labelledby="hero-title">
     <div class="hero__media">
-        <?= partial('photo', ['slot' => 'hero', 'label' => t('home.hero.ph'), 'alt' => '', 'eager' => true, 'sizes' => '100vw']) ?>
+        <?= partial('photo', ['slot' => 'hero', 'decorative' => true, 'label' => t('home.hero.ph'), 'alt' => '', 'eager' => true, 'sizes' => '100vw']) ?>
     </div>
     <div class="container hero__inner">
         <h1 class="hero__title" id="hero-title">
@@ -100,7 +100,7 @@ $facts = [
 
 <section class="section section--dark contact" id="contact">
     <div class="contact__media" aria-hidden="true">
-        <?= partial('photo', ['slot' => 'contact-bg', 'label' => t('home.contact.ph'), 'alt' => '']) ?>
+        <?= partial('photo', ['slot' => 'contact-bg', 'decorative' => true, 'label' => t('home.contact.ph'), 'alt' => '']) ?>
     </div>
     <div class="container split split--form">
         <div class="split__text" data-reveal>

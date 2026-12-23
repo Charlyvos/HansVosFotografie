@@ -6,6 +6,7 @@
  *          (public/assets/img/slots/{slot}.jpg, zie app/Core/Slots.php), anders een placeholder
  *   label  tekst op de placeholder
  *   alt    alternatieve tekst ('' = decoratief)
+ *   decorative  true voor achtergronden: nooit een alt-tekst. Anders geldt bij een lege alt die uit de mediabibliotheek
  *   class  extra CSS-klassen (formaat, bijvoorbeeld photo--tile)
  *   sizes  sizes-attribuut bij srcset (standaard 100vw)
  *   ratio  beeldverhouding als CSS-waarde (bijvoorbeeld '3 / 2'); de foto wordt dan nooit bijgesneden
@@ -23,6 +24,9 @@ $ratio = isset($ratio) && preg_match('#^\d+ / \d+$#', (string)$ratio) === 1 ? (s
 $found = $image
     ?? ($slot !== '' ? \App\Core\PageImages::find($slot, \App\Core\Lang::current()) : null)
     ?? \App\Core\Slots::find($slot);
+if ($alt === '' && empty($decorative) && !empty($found['alt'])) {
+    $alt = (string)$found['alt'];
+}
 $tone = abs(crc32($slot !== '' ? $slot : $label)) % 4;
 ?>
 <div class="photo <?= e($class) ?>"<?= $ratio !== '' ? ' style="aspect-ratio: ' . e($ratio) . '"' : '' ?>>
