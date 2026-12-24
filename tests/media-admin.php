@@ -335,11 +335,11 @@ try {
     check('Beheerpagina: geen cache, noindex, geen inkaderen, en de balk verwijst naar Media', str_contains($headers, 'Cache-Control: no-store') && str_contains($headers, 'X-Robots-Tag: noindex, nofollow') && str_contains($headers, 'X-Frame-Options: DENY') && str_contains($body, 'href="/beheer/media/">Media</a>'));
     check('Dashboard verwijst naar Media', str_contains((string)$ctl->handle('GET', '/beheer/', [], [])['body'], 'href="/beheer/media/"'));
     check('Thumbnails gebruiken de bestaande varianten (640 px), met lazy loading en zonder inline stijl of inline script (het overzicht laadt alleen het eigen bestand admin-media.js)', str_contains($body, 'src="/media/photos/' . $key(29) . '-640.webp"') && str_contains($body, 'loading="lazy"') && !str_contains($body, 'style="') && preg_match('/<script(?![^>]*\\bsrc=)/i', $body) !== 1);
-    check('Per foto: bestandsnaam, afmetingen, grootte van het origineel, categorie en status', str_contains($body, 'IMG_0008.jpg') && str_contains($body, '1280 × 853 px') && str_contains($body, 'origineel 4,0 MB') && str_contains($body, 'Categorieën: ') && str_contains($body, '<span class="badge">Actief</span>'));
-    check('Foto\'s zonder bestandsnaam tonen de bestandssleutel, foto\'s zonder metadata geen fout', str_contains($body, '>' . $key(29) . '<') && str_contains($body, '>' . $key(30) . '<'));
+    check('Per foto: titel (niet de bestandsnaam), afmetingen, grootte van het origineel, categorie en status', str_contains($body, '<span class="media-card__name">Titel 8</span>') && !str_contains($body, 'IMG_0008.jpg') && str_contains($body, '1280 × 853 px') && str_contains($body, 'origineel 4,0 MB') && str_contains($body, 'Categorieën: ') && str_contains($body, '<span class="badge">Actief</span>'));
+    check('Foto\'s zonder titel en bestandsnaam tonen een leesbare naam zonder technische code, foto\'s zonder metadata geen fout', str_contains($body, '<span class="media-card__name">Foto 29</span>') && str_contains($body, '<span class="media-card__name">Foto 30</span>') && !str_contains($body, '>' . $key(29) . '<'));
     check('Een foto zonder varianten krijgt een lege plek in plaats van een afbeelding', str_contains($body, 'media-card__thumb--none'));
     check('Een gekozen homepagefoto is gemarkeerd met zijn positie', str_contains((string)$list($ctl, ['pagina' => '2'])['body'], 'Homepage (1)'));
-    check('Bestandsnamen met HTML worden geëscaped (geen XSS)', !str_contains($body, '<script>alert(1)') && str_contains($body, '&lt;script&gt;alert(1)&lt;/script&gt;.jpg'));
+    check('Een bestandsnaam met HTML komt nergens ongeëscaped in het overzicht (de titel wordt getoond)', !str_contains($body, '<script>alert(1)') && str_contains($body, '<span class="media-card__name">Titel 7</span>'));
 
     // ------------------------------------------------------------ zoeken en filteren
     echo "\nZoeken en filteren\n";
@@ -397,14 +397,14 @@ try {
     echo "\nDetailpagina\n";
     $r = $ctl->handle('GET', '/beheer/media/1/', [], []);
     $body = (string)$r['body'];
-    check('Detail: afbeelding, bestandsnaam en afmetingen', $r['status'] === 200 && str_contains($body, '<h1>IMG_0001.jpg</h1>') && str_contains($body, 'src="/media/photos/' . $key(1) . '-1280.webp"') && str_contains($body, '1280 × 853 px') && str_contains($body, '4000 × 2667 px'));
+    check('Detail: afbeelding, bestandsnaam en afmetingen', $r['status'] === 200 && str_contains($body, '<h1>Titel 1</h1>') && str_contains($body, '<dt>Bestandsnaam</dt><dd>IMG_0001.jpg</dd>') && str_contains($body, 'src="/media/photos/' . $key(1) . '-1280.webp"') && str_contains($body, '1280 × 853 px') && str_contains($body, '4000 × 2667 px'));
     check('Detail: bestandsgrootte, SHA-256, jaar en titel', str_contains($body, '4,0 MB') && str_contains($body, hash('sha256', '1')) && str_contains($body, 'Titel 1') && str_contains($body, '<dt>Opnamejaar</dt><dd>2020</dd>'));
     check('Detail: categorieën van de foto (twee)', str_contains($body, 'Architectuur &amp; Industrie') && str_contains($body, 'Mensen aan het werk'));
     check('Detail: formulier met CSRF-token, actie en zonder script of inline stijl', str_contains($body, 'action="/beheer/media/1/actie/"') && str_contains($body, 'name="action" value="archive"') && str_contains($body, 'name="_csrf" value="' . Csrf::token() . '"') && !str_contains($body, '<script') && !str_contains($body, 'style="'));
 
     $r = $ctl->handle('GET', '/beheer/media/25/', [], []);
     $body = (string)$r['body'];
-    check('Foto zonder metadata (NULL): pagina werkt en toont "niet vastgelegd"', $r['status'] === 200 && str_contains($body, 'Niet vastgelegd') && !str_contains($body, 'Warning') && !str_contains($body, 'Fatal') && str_contains($body, '<h1>' . $key(25) . '</h1>') && str_contains($body, '<dt>Opnamejaar</dt><dd>–</dd>'));
+    check('Foto zonder metadata (NULL): pagina werkt en toont "niet vastgelegd"', $r['status'] === 200 && str_contains($body, 'Niet vastgelegd') && !str_contains($body, 'Warning') && !str_contains($body, 'Fatal') && str_contains($body, '<h1>Foto 25</h1>') && str_contains($body, '<dt>Opnamejaar</dt><dd>–</dd>'));
     check('Foto zonder metadata: geen verzonnen SHA-256 of grootte', !preg_match('/[a-f0-9]{64}/', (string)preg_replace('/name="_csrf" value="[a-f0-9]{64}"/', '', $body)) && !str_contains($body, ' MB'));
     $r = $ctl->handle('GET', '/beheer/media/30/', [], []);
     $body = (string)$r['body'];

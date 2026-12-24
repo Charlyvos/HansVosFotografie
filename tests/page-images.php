@@ -267,14 +267,14 @@ try {
     echo "\nKiezer (mediabibliotheek)\n";
     $r = $ctl->handle('GET', $url('about', 'nl', 'about-photo'), [], []);
     $html = (string)$r['body'];
-    check('De kiezer opent met thumbnails, bestandsnamen en een Kies-knop met CSRF-token', $r['status'] === 200 && str_contains($html, 'Origineel a.jpg') && str_contains($html, 'name="media_id" value="' . $idOf($pdo, 'a') . '"') && str_contains($html, 'name="_csrf" value="' . Csrf::token() . '"') && str_contains($html, 'name="action" value="set"'));
+    check('De kiezer opent met thumbnails, bestandsnamen en een Kies-knop met CSRF-token', $r['status'] === 200 && str_contains($html, '<span class="media-card__name">Origineel a</span>') && str_contains($html, 'name="media_id" value="' . $idOf($pdo, 'a') . '"') && str_contains($html, 'name="_csrf" value="' . Csrf::token() . '"') && str_contains($html, 'name="action" value="set"'));
     check('Thumbnails gebruiken bestaande varianten (zelfde URL-opbouw als de mediabeheerpagina)', str_contains($html, 'src="' . $src('a', 640) . '"'));
-    check('Alleen actieve foto\'s: de gearchiveerde foto wordt niet aangeboden', !str_contains($html, 'Origineel d.jpg') && !str_contains($html, 'value="' . $idOf($pdo, 'd') . '"'));
+    check('Alleen actieve foto\'s: de gearchiveerde foto wordt niet aangeboden', !str_contains($html, '>Origineel d<') && !str_contains($html, 'value="' . $idOf($pdo, 'd') . '"'));
     $html = (string)$ctl->handle('GET', $url('about', 'nl', 'about-photo'), ['status' => 'gearchiveerd'], [])['body'];
     $html2 = (string)$ctl->handle('GET', $url('about', 'nl', 'about-photo'), ['status' => 'alle', 'zoek' => 'Origineel d'], [])['body'];
-    check('Ook met ?status=gearchiveerd of alle worden gearchiveerde foto\'s niet aangeboden', !str_contains($html, 'Origineel d.jpg') && !str_contains($html2, 'Origineel d.jpg') && !str_contains($html2, 'value="' . $idOf($pdo, 'd') . '"'));
+    check('Ook met ?status=gearchiveerd of alle worden gearchiveerde foto\'s niet aangeboden', !str_contains($html, '>Origineel d<') && !str_contains($html2, '>Origineel d<') && !str_contains($html2, 'value="' . $idOf($pdo, 'd') . '"'));
     $html = (string)$ctl->handle('GET', $url('about', 'nl', 'about-photo'), ['zoek' => 'Origineel b'], [])['body'];
-    check('Zoeken op bestandsnaam werkt in de kiezer', str_contains($html, 'Origineel b.jpg') && !str_contains($html, 'Origineel a.jpg'));
+    check('Zoeken op bestandsnaam werkt in de kiezer', str_contains($html, '<span class="media-card__name">Origineel b</span>') && !str_contains($html, '<span class="media-card__name">Origineel a</span>'));
     $html = (string)$ctl->handle('GET', $url('about', 'nl', 'about-photo'), [], [])['body'];
     check('De kiezer laadt alleen het eigen zoekscript en heeft geen uploadveld en geen inline stijlen (past bij de Content-Security-Policy)', substr_count($html, '<script') === 1 && str_contains($html, '/assets/js/admin-media.js') && !str_contains($html, 'type="file"') && !str_contains($html, 'enctype') && !str_contains($html, 'style="'));
     $before = snapshot($pdo);
@@ -295,7 +295,7 @@ try {
     check('De koppeling staat als rij in page_content (media_id, type image, geen tekst)', $rows($pdo) === 1 && scalar($pdo, "SELECT media_id FROM page_content WHERE field_key = 'image:about-photo' AND lang = 'nl' AND field_type = 'image' AND field_value IS NULL AND origin = 'edited'") === $a);
     check('De Engelse pagina is niet veranderd', scalar($pdo, "SELECT COUNT(*) FROM page_content WHERE field_key = 'image:about-photo' AND lang = 'en'") === 0);
     $html = (string)$ctl->handle('GET', '/beheer/paginas/about/nl/', [], [])['body'];
-    check('Editor: succesmelding, naam van de gekozen foto, preview en Koppeling wissen', str_contains($html, 'De afbeelding is gekoppeld.') && str_contains($html, 'Gekozen foto: <strong>Origineel a.jpg</strong>') && str_contains($html, 'class="image-slot__thumb" src="' . $src('a', 640) . '"') && substr_count($html, 'Koppeling wissen') === 1 && str_contains($html, 'name="action" value="clear"'));
+    check('Editor: succesmelding, naam van de gekozen foto, preview en Koppeling wissen', str_contains($html, 'De afbeelding is gekoppeld.') && str_contains($html, 'Gekozen foto: <strong>Origineel a</strong>') && str_contains($html, 'class="image-slot__thumb" src="' . $src('a', 640) . '"') && substr_count($html, 'Koppeling wissen') === 1 && str_contains($html, 'name="action" value="clear"'));
     check('Editor (EN): nog geen koppeling', str_contains((string)$ctl->handle('GET', '/beheer/paginas/about/en/', [], [])['body'], 'Geen CMS-afbeelding gekoppeld.'));
     $nl = $show('about', 'nl');
     $en = $show('about', 'en');

@@ -40,18 +40,23 @@ final class MediaAdmin
     public const PHOTO_TITLE_MAX = 255;
     public const PHOTO_ALT_MAX = 500;
 
+    /** Zoeken op titel (elke taal), bestandssleutel en oorspronkelijke bestandsnaam. */
+    private const SEARCH = " AND (? = '' OR LOWER(p.file_key) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.original_filename, '')) LIKE ? ESCAPE '!'"
+        . " OR LOWER(REPLACE(p.file_key, '-', ' ')) LIKE ? ESCAPE '!'"
+        . " OR EXISTS (SELECT 1 FROM photo_translations pt WHERE pt.photo_id = p.id AND LOWER(COALESCE(pt.title, '')) LIKE ? ESCAPE '!'))";
+
     /**
      * Gedeelde voorwaarde voor telling en lijst. Parameters in deze volgorde:
-     * toon actief (1/0), toon gearchiveerd (1/0), categorie, categorie, zoektekst, patroon, patroon.
+     * toon actief (1/0), toon gearchiveerd (1/0), categorie, categorie, zoektekst, en vier keer het patroon.
      */
     private const WHERE = ' WHERE ((p.archived_at IS NULL AND ? = 1) OR (p.archived_at IS NOT NULL AND ? = 1))'
         . ' AND (? = 0 OR EXISTS (SELECT 1 FROM photo_category pc WHERE pc.photo_id = p.id AND pc.category_id = ?))'
-        . " AND (? = '' OR LOWER(p.file_key) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.original_filename, '')) LIKE ? ESCAPE '!')";
+        . self::SEARCH;
 
     /** Als WHERE, maar de status gaat over portfolio_archived_at en alleen foto's in een zichtbare categorie tellen. */
     private const PORTFOLIO_WHERE = ' WHERE ((p.portfolio_archived_at IS NULL AND ? = 1) OR (p.portfolio_archived_at IS NOT NULL AND ? = 1))'
         . ' AND (? = 0 OR EXISTS (SELECT 1 FROM photo_category pc WHERE pc.photo_id = p.id AND pc.category_id = ?))'
-        . " AND (? = '' OR LOWER(p.file_key) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.original_filename, '')) LIKE ? ESCAPE '!')"
+        . self::SEARCH
         . ' AND EXISTS (SELECT 1 FROM photo_category v JOIN categories vc ON vc.id = v.category_id WHERE v.photo_id = p.id AND vc.is_visible = 1)';
 
     private string $mediaDir;
@@ -176,7 +181,8 @@ final class MediaAdmin
 
         $statement = $this->pdo->prepare(
             'SELECT p.id, p.file_key, p.width, p.height, p.variants, p.is_featured, p.featured_sort, '
-            . 'p.original_filename, p.original_width, p.original_height, p.original_bytes, p.archived_at'
+            . 'p.original_filename, p.original_width, p.original_height, p.original_bytes, p.archived_at, '
+            . "(SELECT t.title FROM photo_translations t WHERE t.photo_id = p.id AND t.lang = 'nl') AS title_nl"
             . $columns
             . 'FROM photos p' . $where . ' ORDER BY p.id DESC LIMIT ? OFFSET ?'
         );
@@ -186,7 +192,9 @@ final class MediaAdmin
         $rows = [];
         $ids = [];
         foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $rows[] = self::item($row) + ['portfolioArchived' => ($row['portfolio_archived_at'] ?? null) !== null];
+            $item = self::item($row);
+            $item['name'] = self::displayName(trim((string)($row['title_nl'] ?? '')), (string)$item['originalName'], $item['key']);
+            $rows[] = $item + ['portfolioArchived' => ($row['portfolio_archived_at'] ?? null) !== null];
             $ids[] = (int)$row['id'];
         }
         $byPhoto = $this->categoriesFor($ids, $categories);
@@ -224,6 +232,7 @@ final class MediaAdmin
         }
 
         $photo = self::item($row);
+        $photo['name'] = self::displayName(self::dutchTitles($this->pdo, [$id])[$id] ?? '', (string)$photo['originalName'], $photo['key']);
         $year = $row['photo_year'] ?? null;
         $sha = is_string($row['sha256'] ?? null) ? trim($row['sha256']) : '';
         $photo['year'] = $year !== null && (int)$year > 0 ? (int)$year : null;
@@ -461,6 +470,52 @@ final class MediaAdmin
 
     // ------------------------------------------------------------------ weergave
 
+    /**
+     * De ingevulde Nederlandse titels.
+     *
+     * @param list<int> $ids
+     * @return array<int, string>
+     */
+    public static function dutchTitles(PDO $pdo, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $statement = $pdo->prepare("SELECT photo_id, title FROM photo_translations WHERE lang = 'nl' AND photo_id IN ($placeholders)");
+        $statement->execute(array_values($ids));
+        $out = [];
+        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            if (trim((string)$row['title']) !== '') {
+                $out[(int)$row['photo_id']] = trim((string)$row['title']);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Naam in het beheer: de titel, anders een leesbare versie van de bestandsnaam zonder extensie en technische codes.
+     * Alleen voor weergave; bestandsnaam en sleutel veranderen niet.
+     */
+    public static function displayName(string $title, string $originalName, string $key): string
+    {
+        if ($title !== '') {
+            return $title;
+        }
+        $name = $originalName !== '' ? $originalName : $key;
+        $name = (string)preg_replace('/\.(jpe?g|png|webp|gif|tiff?|heic|avif)$/i', '', $name);
+        $name = (string)preg_replace('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', '', $name);
+        // Hexadecimale codes (minstens 8 tekens, met een cijfer) en WordPress-toevoegingen.
+        $name = (string)preg_replace('/(?<![\p{L}\p{N}])(?=[a-f]*[0-9])[0-9a-f]{8,}(?![\p{L}\p{N}])/iu', '', $name);
+        $name = (string)preg_replace('/[-_](scaled|\d{2,5}x\d{2,5}|e\d{10,})(?=$|[-_])/i', '', $name);
+        $name = trim((string)preg_replace('/[\s_.\-]+/u', ' ', $name));
+        // Alleen een cameranaam, datum of nummer over: dat is geen titel.
+        if ($name === '' || preg_match('/^((img|dsc|dscf|dscn|mg|p|pxl)\s?)?[\d ]+$/i', $name) === 1) {
+            return 'Foto zonder titel';
+        }
+        return mb_strtoupper(mb_substr($name, 0, 1)) . mb_substr($name, 1);
+    }
+
     public static function bytes(?int $bytes): string
     {
         if ($bytes === null) {
@@ -542,6 +597,8 @@ final class MediaAdmin
             $filters['category'],
             $filters['category'],
             $filters['q'],
+            $like,
+            $like,
             $like,
             $like,
         ];

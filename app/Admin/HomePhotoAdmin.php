@@ -56,7 +56,7 @@ final class HomePhotoAdmin
                     $item['state'] = 'missing';
                 } else {
                     $original = is_string($row['original_filename'] ?? null) ? trim($row['original_filename']) : '';
-                    $item['name'] = $original !== '' ? $original : (string)$row['file_key'];
+                    $item['name'] = MediaAdmin::displayName(MediaAdmin::dutchTitles($this->pdo, [(int)$id])[(int)$id] ?? '', $original, (string)$row['file_key']);
                     $thumb = MediaAdmin::variant($row['variants'] ?? null, 480);
                     $item['thumb'] = $thumb !== null ? $thumb['src'] : null;
                     $item['state'] = $row['archived_at'] !== null ? 'archived' : ($thumb === null ? 'unusable' : 'active');

@@ -144,7 +144,7 @@ final class ServiceAdmin
             return $item;
         }
         $original = is_string($row['original_filename'] ?? null) ? trim($row['original_filename']) : '';
-        $item['name'] = $original !== '' ? $original : (string)$row['file_key'];
+        $item['name'] = MediaAdmin::displayName(MediaAdmin::dutchTitles($this->pdo, [(int)$row['media_id']])[(int)$row['media_id']] ?? '', $original, (string)$row['file_key']);
         $thumb = MediaAdmin::variant($row['variants'] ?? null, 480);
         $item['thumb'] = $thumb !== null ? $thumb['src'] : null;
         $item['state'] = $row['archived_at'] === null ? 'active' : 'archived';

@@ -166,7 +166,7 @@ try {
     check('Bij een nieuwe dienst staat dat de dienst eerst moet worden opgeslagen', str_contains($new, 'Sla de dienst eerst op') && !str_contains($new, 'image-slots-title'));
     $picker = $ctl->handle('GET', $imgUrl($arch), [], []);
     $body = (string)$picker['body'];
-    check('De kiezer toont alleen actieve foto\'s uit de mediabibliotheek, met kiesknoppen en een CSRF-token', $picker['status'] === 200 && substr_count($body, '<li class="media-card">') === 4 && substr_count($body, 'name="action" value="set"') === 4 && str_contains($body, 'Origineel a.jpg') && !str_contains($body, 'Origineel d.jpg') && str_contains($body, 'name="_csrf"') && str_contains($body, 'alle talen'));
+    check('De kiezer toont alleen actieve foto\'s uit de mediabibliotheek, met kiesknoppen en een CSRF-token', $picker['status'] === 200 && substr_count($body, '<li class="media-card">') === 4 && substr_count($body, 'name="action" value="set"') === 4 && str_contains($body, '<span class="media-card__name">Origineel a</span>') && !str_contains($body, '>Origineel d<') && str_contains($body, 'name="_csrf"') && str_contains($body, 'alle talen'));
 
     echo "\n1. Foto's bij diensten: koppelen, weergeven en wissen\n";
     $originalPhotos = dump($pdo, 'SELECT * FROM photos');
@@ -211,7 +211,7 @@ try {
     $corpSlug = (string)$pdo->query("SELECT slug FROM page_item_translations WHERE item_id = " . $corp . " AND lang = 'nl'")->fetchColumn();
     check('Elke dienst heeft zijn eigen foto (de koppelingen zijn onafhankelijk)', str_contains($article($show('services', 'nl'), $corpSlug), $src('c')) && str_contains($article($show('services', 'nl'), $slugNl), $src('b')));
     $editor = (string)$ctl->handle('GET', '/beheer/diensten/' . $arch . '/', [], [])['body'];
-    check('De editor toont de gekozen foto met naam, miniatuur en een wis-knop', str_contains($editor, 'Origineel b.jpg') && str_contains($editor, '/media/photos/foto-b-') && str_contains($editor, 'Andere foto kiezen') && str_contains($editor, 'Koppeling wissen'));
+    check('De editor toont de gekozen foto met naam, miniatuur en een wis-knop', str_contains($editor, '<strong>Origineel b</strong>') && str_contains($editor, '/media/photos/foto-b-') && str_contains($editor, 'Andere foto kiezen') && str_contains($editor, 'Koppeling wissen'));
     $r = $clear($ctl, $arch);
     check('Wissen leegt alleen de koppeling van die dienst; de foto en de andere dienst blijven', $r['status'] === 303 && scalar($pdo, 'SELECT COUNT(*) FROM page_items WHERE id = ' . $arch . ' AND media_id IS NULL') === 1 && scalar($pdo, 'SELECT media_id FROM page_items WHERE id = ' . $corp) === $idOf($pdo, 'c') && scalar($pdo, 'SELECT COUNT(*) FROM photos') === 5);
     check('Na wissen staat de dienst weer als voorheen (placeholder)', !str_contains($article($show('services', 'nl'), $slugNl), '/media/photos/') && str_contains($article($show('services', 'nl'), $slugNl), 'photo__ph'));

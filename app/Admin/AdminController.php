@@ -680,10 +680,15 @@ final class AdminController
                 'categories' => $list['categories'],
                 'perPage' => $list['perPage'],
                 'homeIds' => array_flip(\App\Core\HomePhotos::ids($this->pdo)),
+                'assignable' => (new CategoryAdmin($this->pdo, $this->languages()))->assignable(),
                 'scripts' => ['admin-media.js', 'admin-upload.js'],
                 'connect' => true,
                 'flash' => (string)Session::pull('flash_media', ''),
             ]);
+        }
+
+        if ($count === 1 && $segments[0] === 'bulk-categorie') {
+            return $this->mediaBulkCategory($method, $post, (int)$user['id']);
         }
 
         if ($count > 2 || preg_match('/^[1-9][0-9]{0,9}$/', $segments[0]) !== 1 || !$admin->isPhoto((int)$segments[0])) {
@@ -710,6 +715,50 @@ final class AdminController
             return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', self::BASE . 'media/' . $id . '/', 'Naar de foto');
         }
         return $this->mediaDetail($admin, $id);
+    }
+
+    /**
+     * Voegt de geselecteerde foto's toe aan een categorie. Pas na bevestiging (bevestigd=1).
+     *
+     * @param array<string, mixed> $post foto[] (id's), doelcategorie, bevestigd, terug (filters van het overzicht)
+     */
+    private function mediaBulkCategory(string $method, array $post, int $userId): array
+    {
+        $base = self::BASE . 'media/';
+        if ($method !== 'POST') {
+            return $this->notice(405, 'Niet toegestaan', 'Deze actie is niet toegestaan.', $base, 'Naar de media');
+        }
+        if (!Csrf::valid($post[Csrf::FIELD] ?? null)) {
+            return $this->notice(403, 'Formulier verlopen', 'Het formulier is verlopen. Er is niets gewijzigd. Probeer het opnieuw.', $base, 'Terug naar de media');
+        }
+        $isId = static fn(mixed $value): bool => is_string($value) && preg_match('/^[1-9][0-9]{0,9}$/', $value) === 1;
+        $posted = is_array($post['foto'] ?? null) ? array_values($post['foto']) : [];
+        $category = $post['doelcategorie'] ?? null;
+        if ($posted === [] || count($posted) > MediaAdmin::PER_PAGE_MAX || count(array_filter($posted, $isId)) !== count($posted)
+            || !$isId($category) || self::str($post, 'bevestigd') !== '1') {
+            return $this->notice(422, 'Niet gewijzigd', 'Kies foto\'s en een categorie en bevestig de wijziging. Er is niets gewijzigd.', $base, 'Terug naar de media');
+        }
+        $ids = array_values(array_unique(array_map('intval', $posted)));
+
+        parse_str(ltrim(self::str($post, 'terug'), '?'), $query);
+        $back = MediaAdmin::url(MediaAdmin::filters($query));
+        try {
+            $result = (new CategoryAdmin($this->pdo, $this->languages()))->addPhotos($ids, (int)$category);
+        } catch (DomainException $e) {
+            return $this->notice(422, 'Niet gewijzigd', $e->getMessage() . ' Er is niets gewijzigd.', $back, 'Terug naar de media');
+        } catch (Throwable $e) {
+            error_log('Mediabeheer bulkcategorie: ' . $e->getMessage());
+            return $this->notice(500, 'Opslaan mislukt', 'Opslaan is mislukt. Er is niets gewijzigd.', $back, 'Terug naar de media');
+        }
+        if ($result['added'] > 0) {
+            $this->log($userId, 'photo_categories', 'bulk:' . (int)$category . ':+' . $result['added']);
+        }
+        $message = $result['added'] === 1 ? '1 foto is aan de categorie toegevoegd.' : $result['added'] . ' foto\'s zijn aan de categorie toegevoegd.';
+        if ($result['existing'] > 0) {
+            $message .= ' ' . $result['existing'] . ($result['existing'] === 1 ? ' stond' : ' stonden') . ' er al in.';
+        }
+        Session::set('flash_media', $message);
+        return $this->redirect(303, $back);
     }
 
     /**

@@ -239,3 +239,15 @@ ul.media-grid, ol.media-grid { padding: 0; list-style: none; }
 .field-warn { margin: 0; font-size: .8125rem; color: var(--error); }
 [data-sort-item][draggable="true"] { cursor: move; }
 .sort-buttons { display: flex; gap: .35rem; margin-top: .35rem; }
+
+/* ---------- media: meerdere foto's selecteren ---------- */
+
+.bulk-tools { margin-top: 1rem; }
+.media-card__select { display: flex; align-items: center; gap: .5rem; margin: 0; padding: .35rem 0; font-size: .8125rem; cursor: pointer; }
+.media-card__select input { width: 1.25rem; height: 1.25rem; margin: 0; }
+.media-card.is-selected .media-card__thumb { outline: 2px solid var(--ink); outline-offset: 1px; }
+.bulk-bar { position: sticky; bottom: 0; z-index: 5; margin-top: 1rem; padding: .75rem 1rem; padding-bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); background: var(--white); border: 1px solid var(--ink); }
+.bulk-bar__row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.bulk-bar__row + .bulk-bar__row { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.bulk-bar label { margin: 0; }
+.bulk-bar select { width: auto; max-width: 100%; }

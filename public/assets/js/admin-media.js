@@ -82,6 +82,7 @@
                 history.replaceState(null, '', url);
                 lastUrl = url;
                 results.removeAttribute('aria-busy');
+                document.dispatchEvent(new window.CustomEvent('media:results'));
             })
             .catch(function (error) {
                 if (error && error.name === 'AbortError') { return; }
@@ -119,4 +120,89 @@
         sequence++;
         if (controller) { controller.abort(); }
     });
+}());
+
+/* Hans Vos Fotografie - beheer: meerdere foto's selecteren in het mediaoverzicht en aan een categorie toevoegen.
+   De selectie geldt voor de foto's die op het scherm staan: wat door zoeken of filteren verdwijnt, valt eruit.
+   Zonder JavaScript blijven de selectievakjes verborgen; categorieen wijzigen kan dan per foto. */
+(function () {
+    'use strict';
+
+    var bar = document.querySelector('[data-bulk-bar]');
+    var tools = document.querySelector('[data-bulk-tools]');
+    var results = document.querySelector('[data-media-results]');
+    if (!bar || !tools || !results) { return; }
+
+    var confirmRow = bar.querySelector('[data-bulk-confirm]');
+    var select = bar.querySelector('select[name="doelcategorie"]');
+    var confirmed = bar.querySelector('input[name="bevestigd"]');
+    var selected = {};
+
+    function boxes() { return Array.prototype.slice.call(results.querySelectorAll('input[name="foto[]"]')); }
+    function chosen() { return boxes().filter(function (box) { return box.checked; }); }
+    function photos(n) { return n === 1 ? "1 foto" : n + " foto's"; }
+
+    function closeConfirm() {
+        confirmRow.hidden = true;
+        confirmed.value = '0';
+    }
+
+    function update() {
+        var count = chosen().length;
+        selected = {};
+        boxes().forEach(function (box) {
+            if (box.checked) { selected[box.value] = true; }
+            var card = box.closest('.media-card');
+            if (card) { card.classList.toggle('is-selected', box.checked); }
+        });
+        bar.hidden = count === 0;
+        bar.querySelector('[data-bulk-count]').textContent = photos(count) + ' geselecteerd';
+        closeConfirm();
+    }
+
+    // Na zoeken, filteren of uploaden: vakjes tonen en de selectie herstellen voor wat nog zichtbaar is.
+    function refresh() {
+        var items = results.querySelectorAll('[data-bulk-item]');
+        Array.prototype.forEach.call(items, function (item) { item.hidden = false; });
+        boxes().forEach(function (box) { if (selected[box.value]) { box.checked = true; } });
+        tools.hidden = items.length === 0;
+        update();
+    }
+
+    function setAll(checked) {
+        boxes().forEach(function (box) { box.checked = checked; });
+        update();
+    }
+
+    function ask() {
+        var count = chosen().length;
+        if (!select || count === 0) { return; }
+        if (select.value === '') { select.focus(); return; }
+        bar.querySelector('[data-bulk-question]').textContent = photos(count) + ' toevoegen aan de categorie \u201c'
+            + select.options[select.selectedIndex].text + '\u201d? Andere categorie\u00ebn blijven gekoppeld.';
+        confirmed.value = '1';
+        confirmRow.hidden = false;
+        confirmRow.querySelector('button[type="submit"]').focus();
+    }
+
+    results.addEventListener('change', function (event) {
+        if (event.target && event.target.name === 'foto[]') { update(); }
+    });
+    tools.querySelector('[data-bulk-all]').addEventListener('click', function () { setAll(true); });
+    bar.querySelector('[data-bulk-clear]').addEventListener('click', function () { setAll(false); });
+    bar.querySelector('[data-bulk-cancel]').addEventListener('click', closeConfirm);
+    if (select) {
+        select.addEventListener('change', closeConfirm);
+        bar.querySelector('[data-bulk-assign]').addEventListener('click', ask);
+    }
+    bar.addEventListener('submit', function (event) {
+        if (confirmed.value !== '1' || chosen().length === 0) {
+            event.preventDefault();
+            ask();
+            return;
+        }
+        bar.querySelector('input[name="terug"]').value = window.location.search;
+    });
+    document.addEventListener('media:results', refresh);
+    refresh();
 }());

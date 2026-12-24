@@ -318,12 +318,13 @@ final class CategoryAdmin
             . 'WHERE pc.category_id = ? AND p.archived_at IS NULL AND p.portfolio_archived_at IS NULL ORDER BY pc.sort_order, p.id'
         );
         $statement->execute([$categoryId]);
+        $rows = $statement->fetchAll(PDO::FETCH_ASSOC);
+        $titles = MediaAdmin::dutchTitles($this->pdo, array_map(static fn(array $r): int => (int)$r['id'], $rows));
         $out = [];
-        foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $name = trim((string)($row['original_filename'] ?? ''));
+        foreach ($rows as $row) {
             $out[] = [
                 'id' => (int)$row['id'],
-                'name' => $name !== '' ? $name : (string)$row['file_key'],
+                'name' => MediaAdmin::displayName($titles[(int)$row['id']] ?? '', trim((string)($row['original_filename'] ?? '')), (string)$row['file_key']),
                 'thumb' => MediaAdmin::variant($row['variants'] ?? null, 480),
             ];
         }
@@ -455,6 +456,47 @@ final class CategoryAdmin
             throw $e;
         }
         return ['added' => $added, 'removed' => $removed];
+    }
+
+    /**
+     * Voegt meerdere foto's toe aan een categorie. Bestaande koppelingen (ook met andere categorieen) en de volgorde
+     * blijven zoals ze zijn; nieuwe koppelingen komen achteraan. Alles of niets.
+     *
+     * @param list<int> $photoIds unieke foto-id's
+     * @return array{added: int, existing: int}
+     * @throws DomainException als de categorie of een van de foto's niet bestaat
+     */
+    public function addPhotos(array $photoIds, int $categoryId): array
+    {
+        $added = 0;
+        $this->transaction(function () use ($photoIds, $categoryId, &$added): void {
+            if (!$this->isCategory($categoryId)) {
+                throw new DomainException('Deze categorie bestaat niet.');
+            }
+            $photo = $this->pdo->prepare('SELECT COUNT(*) FROM photos WHERE id = ?');
+            $link = $this->pdo->prepare('SELECT COUNT(*) FROM photo_category WHERE photo_id = ? AND category_id = ?');
+            $max = $this->pdo->prepare('SELECT COALESCE(MAX(sort_order), 0) FROM photo_category WHERE category_id = ?');
+            $insert = $this->pdo->prepare('INSERT INTO photo_category (photo_id, category_id, sort_order) VALUES (?, ?, ?)');
+            $max->execute([$categoryId]);
+            $order = (int)$max->fetchColumn();
+            $max->closeCursor();
+            foreach ($photoIds as $id) {
+                $photo->execute([$id]);
+                $exists = (int)$photo->fetchColumn() === 1;
+                $photo->closeCursor();
+                if (!$exists) {
+                    throw new DomainException('Een van de geselecteerde foto\'s bestaat niet.');
+                }
+                $link->execute([$id, $categoryId]);
+                $linked = (int)$link->fetchColumn() > 0;
+                $link->closeCursor();
+                if (!$linked) {
+                    $insert->execute([$id, $categoryId, ++$order]);
+                    $added++;
+                }
+            }
+        });
+        return ['added' => $added, 'existing' => count($photoIds) - $added];
     }
 
     // ------------------------------------------------------------------ hulpfuncties

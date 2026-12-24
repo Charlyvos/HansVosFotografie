@@ -7,7 +7,7 @@
 ?>
     <form method="get" action="<?= e($action) ?>" class="filters" data-live-search>
         <div class="filters__field">
-            <label for="zoek">Zoeken op bestandsnaam</label>
+            <label for="zoek">Zoeken op titel of bestandsnaam</label>
             <input id="zoek" name="zoek" type="search" maxlength="<?= (int)\App\Admin\MediaAdmin::SEARCH_MAX ?>" value="<?= e($filters['q']) ?>">
         </div>
         <div class="filters__field">
